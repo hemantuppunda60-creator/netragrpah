@@ -19,3 +19,15 @@ Format: `[M-n] date – decision – reason`.
 | 2026-11-28 | `restart: unless-stopped` on every service | Spec §5.3 explicit rule |
 | 2026-11-28 | Backend entrypoint runs `alembic upgrade head` before Uvicorn | Spec §5.3: "The backend container, on start, runs alembic upgrade head, then ensures Neo4j constraints, MinIO buckets, and reference configuration rows, then starts Uvicorn." |
 | 2026-11-28 | Health endpoint split into `/api/health/live` (liveness) and `/api/health` (readiness with dependency checks) | Spec §17 M-0: "GET /health … returns all services green"; docker compose healthcheck uses `/api/health/live` for speed |
+
+---
+
+## M-1 Decisions
+
+| Date | Decision | Reason / Spec reference |
+| --- | --- | --- |
+| 2026-11-29 | Self-host Inter (`@fontsource-variable/inter`) and JetBrains Mono (`@fontsource/jetbrains-mono`), removing external Google Fonts links | Spec §13.2 requires offline-ready self-hosted fonts |
+| 2026-11-29 | Use PostgreSQL `ENUM(..., create_type=False)` in SQLAlchemy ORM models for `role_code` and `org_level` | `psycopg` v3 strictly checks enum types and rejects `VARCHAR` binds on enum columns |
+| 2026-11-29 | Cache generated dev `SETUP_TOKEN` in-process in `app.core.setup_state` when `SETUP_TOKEN` env var is unset | `get_settings()` is `@lru_cache(maxsize=1)` so mutating `os.environ` alone did not persist across calls |
+| 2026-11-29 | Validate client IP with `ipaddress.ip_address` in `get_client_ip()` before writing to `INET` columns | Starlette `TestClient` sets `request.client.host = "testclient"`, which is invalid for PostgreSQL `INET` |
+| 2026-11-29 | Add `axe-core` as frontend devDependency for automated accessibility testing of `/login` and `/setup` | Required by M-1 pass condition ("axe passes on login and setup") |

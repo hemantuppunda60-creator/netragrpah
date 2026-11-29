@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added – M-1 Foundation
+- Alembic migration `0001_initial` for extensions (`pg_trgm`), enums (`role_code`, `person_status`, `sharing_level`, `org_level`), `counters`, `org_units`, `users`, `refresh_tokens`, configuration tables (`role_permissions`, `system_settings`, `system_settings_history`, `option_lists`, `custom_field_defs`, `extraction_rules`, `dictionary_terms`, `dashboard_layouts`, `import_templates`), append-only `audit_log` with immutability triggers, and `change_events`.
+- SQLAlchemy 2.x ORM models for all M-1 tables.
+- Backend core: Argon2id password hashing, HS256 JWT access tokens, rotating opaque refresh tokens with reuse revocation, TOTP helpers, 36-key permission catalogue (`core/permissions.py`), `require_permission` dependency, `write_audit()` SHA-256 hash chain with advisory lock `7001`, and standard `AppError` handlers.
+- Backend routers: `setup` (`/api/setup/status`, `/api/setup/complete`), `auth` (`/login`, `/mfa`, `/refresh`, `/logout`, `/me`, `/password`, `/totp/*`, `/preferences`), `org_units` (`/tree`, CRUD), and `users` (CRUD, reset-password, revoke-sessions, activate/deactivate).
+- Frontend design tokens (`styles/tokens.css`, `tailwind.config.ts`) and self-hosted Inter + JetBrains Mono fonts.
+- Frontend core UI and common components (`Button`, `Input`, `Textarea`, `Select`, `Combobox`, `DatePicker`, `Checkbox`, `Switch`, `RadioGroup`, `Badge`, `StatusBadge`, `RiskBadge`, `Card`, `Tabs`, `Dialog`, `Drawer`, `ConfirmDialog`, `Toaster`, `Banner`, `EmptyState`, `ErrorState`, `Skeleton`, `StatCard`, `Stepper`, `DataTable`, `FileDropzone`, `CitationChip`, `KeyValueList`, `Timeline`), layout shell (`AppShell`, `ThemeToggle`, `LiveIndicator`, `IdleGuard`, `CommandPalette`, `NotificationBell`), `/dev/components` showcase, `LoginPage`, `SetupWizard`, `ForbiddenPage`, `NotFoundPage`, `useAuthStore`, and `apiFetch` with silent refresh.
+- Backend tests (`test_auth.py`, `test_audit.py`, `test_permissions.py` – 64 passing) and frontend Vitest + `axe-core` accessibility tests (`auth.a11y.test.tsx` – 3 passing).
+
 ### Added – M-0 Skeleton and infrastructure
 - Repository tree created from spec §4.
 - `docker-compose.yml` with all 10 services and health checks (Postgres, Mongo, Neo4j, MinIO, Redis, backend, worker, scheduler, change_processor, gateway).

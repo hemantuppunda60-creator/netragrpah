@@ -21,11 +21,11 @@ Track milestone checklists here. Tick every box before starting the next milesto
 
 ## M-1  Foundation  *(est. 6 days)*
 
-- [ ] DB migrations: enums, counters, org units, users, refresh tokens, settings, option lists, role permissions, audit log, change_events
-- [ ] Backend: request pipeline, password hashing, JWT, lockout, TOTP, setup wizard, permission catalogue, audit writer, org and user endpoints
-- [ ] Frontend: design tokens, Tailwind mapping, core components, auth store, API client, login/setup screens, routing guard, theme toggle
-- [ ] Tests: auth matrix scaffold, lockout, token rotation, audit chain
-- [ ] **Pass condition**: setup → login → logout; protected routes redirect; org tree and users; audit table; components page; axe passes
+- [x] DB migrations: enums, counters, org units, users, refresh tokens, settings, option lists, role permissions, audit log, change_events
+- [x] Backend: request pipeline, password hashing, JWT, lockout, TOTP, setup wizard, permission catalogue, audit writer, org and user endpoints
+- [x] Frontend: design tokens, Tailwind mapping, core components, auth store, API client, login/setup screens, routing guard, theme toggle
+- [x] Tests: auth matrix scaffold, lockout, token rotation, audit chain
+- [x] **Pass condition**: setup → login → logout; protected routes redirect; org tree and users; audit table; components page; axe passes
 
 ---
 

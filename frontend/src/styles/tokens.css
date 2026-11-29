@@ -1,44 +1,66 @@
-/* Design tokens for NetraGraph (spec §13).
-   These CSS custom properties mirror the Tailwind theme and are used by
-   Cytoscape.js and other non-Tailwind consumers. */
+/* Design tokens for NetraGraph – spec §13.2.
+   All CSS variables. Dark mode uses .dark class on <html>.
+   Tailwind maps to these via tailwind.config.ts.                          */
 
 :root {
-  /* Accent */
-  --color-accent-50:  #f0f4ff;
-  --color-accent-500: #3f63f8;
-  --color-accent-600: #2546e8;
-  --color-accent-700: #1c35cc;
+  /* ── Backgrounds ────────────────────────────────────────────────────── */
+  --bg:           #F7F8FA;   /* Page background                           */
+  --surface:      #FFFFFF;   /* Cards, tables, dialogs                    */
+  --surface-2:    #F1F3F6;   /* Hover rows, inputs on cards, sidebar      */
 
-  /* Surface */
-  --color-surface-50:  #f8fafc;
-  --color-surface-100: #f1f5f9;
-  --color-surface-200: #e2e8f0;
-  --color-surface-300: #cbd5e1;
-  --color-surface-500: #64748b;
-  --color-surface-700: #334155;
-  --color-surface-800: #1e293b;
-  --color-surface-900: #0f172a;
-  --color-surface-950: #020617;
+  /* ── Borders ─────────────────────────────────────────────────────────── */
+  --border:       #E4E7EC;   /* Dividers, card borders                    */
+  --border-strong:#D0D5DD;   /* Input borders                             */
 
-  /* Semantic */
-  --color-bg:        var(--color-surface-50);
-  --color-fg:        var(--color-surface-900);
-  --color-border:    var(--color-surface-200);
-  --color-muted:     var(--color-surface-500);
-  --color-primary:   var(--color-accent-500);
+  /* ── Text ────────────────────────────────────────────────────────────── */
+  --text:         #101828;   /* Main text                                 */
+  --text-2:       #475467;   /* Secondary text                            */
+  --text-3:       #667085;   /* Hints, placeholders                       */
 
-  /* Graph */
-  --graph-node-default:    var(--color-accent-500);
-  --graph-edge-verified:   var(--color-surface-500);
-  --graph-edge-predicted:  #f59e0b;
+  /* ── Accent ──────────────────────────────────────────────────────────── */
+  --accent:       #2563EB;   /* Primary actions, links, focus             */
+  --accent-hover: #1D4ED8;   /* Hover                                     */
+  --accent-soft:  #EAF1FF;   /* Selected rows, chips                      */
+  --on-accent:    #FFFFFF;   /* Text on accent                            */
 
-  /* Spacing */
-  --radius: 0.5rem;
+  /* ── Semantic ────────────────────────────────────────────────────────── */
+  --success:      #12B76A;
+  --success-soft: #E7F8F0;
+  --warning:      #F79009;
+  --warning-soft: #FEF3E2;
+  --danger:       #D92D20;
+  --danger-soft:  #FEECEB;
+
+  /* ── Shadows ─────────────────────────────────────────────────────────── */
+  --shadow-sm:  0 1px 2px rgba(16,24,40,.06);
+  --shadow-pop: 0 8px 24px rgba(16,24,40,.12);
+
+  /* ── Shape ───────────────────────────────────────────────────────────── */
+  --radius-sm:    6px;   /* inputs, buttons                              */
+  --radius-md:    10px;  /* cards, dialogs                               */
+  --radius-pill:  999px; /* badges, chips                                */
 }
 
 .dark {
-  --color-bg:     var(--color-surface-950);
-  --color-fg:     var(--color-surface-50);
-  --color-border: var(--color-surface-700);
-  --color-muted:  var(--color-surface-400, #94a3b8);
+  --bg:           #0B1220;
+  --surface:      #111A2C;
+  --surface-2:    #17223A;
+  --border:       #24324D;
+  --border-strong:#31415F;
+  --text:         #F2F4F7;
+  --text-2:       #B6C0D2;
+  --text-3:       #8895AD;
+  --accent:       #5B8DFF;
+  --accent-hover: #7AA2FF;
+  --accent-soft:  #16264A;
+  --on-accent:    #0B1220;
+  --success:      #32D583;
+  --success-soft: #10291F;
+  --warning:      #FDB022;
+  --warning-soft: #33260B;
+  --danger:       #F97066;
+  --danger-soft:  #3A1512;
+  /* dark mode uses borders instead of shadows */
+  --shadow-sm:    none;
+  --shadow-pop:   none;
 }

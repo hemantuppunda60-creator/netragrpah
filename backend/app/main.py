@@ -5,7 +5,6 @@ Registers all routers, middleware, error handlers and startup logic.
 
 from __future__ import annotations
 
-import secrets
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -62,22 +61,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def _maybe_print_setup_token(settings: object, log: object) -> None:
-    """Generate and print a setup token if the users table is empty."""
+    """Generate and print the setup token if no administrator exists."""
     try:
         from sqlalchemy import text
 
+        from app.core.setup_state import get_setup_token
         from app.db.session import SessionLocal
 
         with SessionLocal() as session:
-            count = session.execute(text("SELECT COUNT(*) FROM users")).scalar()
+            count = session.execute(
+                text("SELECT COUNT(*) FROM users WHERE role = 'administrator' AND is_active = true")
+            ).scalar()
             if count == 0:
-                token = secrets.token_hex(16)  # 32 chars
-                # Store in settings cache for the setup endpoint to validate
-                import app.core.setup_state as _ss
-
-                _ss.SETUP_TOKEN = token
-                # noqa – this is intentional plain print so it appears in docker logs
-                print(f"SETUP TOKEN: {token}", flush=True)
+                token = get_setup_token()
+                # noqa – intentional plain print so it appears in docker logs
+                print(
+                    f"\n{'='*60}\nSETUP TOKEN: {token}\nVisit /setup to complete first-run configuration.\n{'='*60}\n",
+                    flush=True,
+                )
     except Exception:  # noqa: BLE001
         # DB not migrated yet or first run; that's fine.
         pass
@@ -141,6 +142,7 @@ def _register_routers(app: FastAPI) -> None:
         "auth",
         "setup",
         "users",
+        "org_units",
         "branches",
         "config",
         "persons",

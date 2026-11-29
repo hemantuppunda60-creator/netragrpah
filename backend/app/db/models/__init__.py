@@ -1,2 +1,18 @@
-# ORM model modules will be imported here so Alembic autogenerate sees them.
-# Models are added in M-1.
+"""SQLAlchemy ORM models for M-1 tables."""
+
+from __future__ import annotations
+
+from app.db.models.audit import AuditLog, ChangeEvent  # noqa: F401
+from app.db.models.config import (  # noqa: F401
+    CustomFieldDef,
+    DashboardLayout,
+    DictionaryTerm,
+    ExtractionRule,
+    ImportTemplate,
+    OptionList,
+    RolePermission,
+    SystemSetting,
+    SystemSettingHistory,
+)
+from app.db.models.org import OrgUnit  # noqa: F401
+from app.db.models.user import RefreshToken, User  # noqa: F401
