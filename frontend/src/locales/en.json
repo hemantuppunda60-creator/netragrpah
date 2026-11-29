@@ -1,0 +1,37 @@
+{
+  "app_name": "NetraGraph",
+  "loading": "Loading…",
+  "error": "An error occurred",
+  "not_found": "Page not found",
+  "forbidden": "You do not have permission to view this page",
+  "empty_state": {
+    "default": "No data yet.",
+    "cases": "No cases yet. Ask an administrator to import records, or create a case.",
+    "people": "No people in the registry yet.",
+    "alerts": "No alerts.",
+    "notifications": "No notifications."
+  },
+  "auth": {
+    "login": "Sign in",
+    "logout": "Sign out",
+    "branch_code": "Branch code",
+    "officer_id": "Officer ID",
+    "password": "Password",
+    "forgot_password": "Forgot password?",
+    "session_expiring": "Your session will expire in {{seconds}} seconds.",
+    "session_expired": "Your session has expired. Please sign in again."
+  },
+  "setup": {
+    "title": "First-run setup",
+    "description": "Create the first administrator to get started.",
+    "setup_token": "Setup token",
+    "org_name": "Organisation name",
+    "admin_name": "Full name",
+    "officer_id": "Officer ID",
+    "email": "Email address",
+    "password": "Password",
+    "confirm_password": "Confirm password",
+    "timezone": "Default time zone",
+    "submit": "Complete setup"
+  }
+}

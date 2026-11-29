@@ -1,0 +1,14 @@
+.env
+*.pyc
+__pycache__/
+.pytest_cache/
+node_modules/
+frontend/dist/
+frontend/.vite/
+backups/
+.git/
+docs/
+devtools/
+*.md
+*.yml
+!docker-compose*.yml

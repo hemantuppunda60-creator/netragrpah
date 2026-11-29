@@ -1,0 +1,179 @@
+"""NetraGraph – FastAPI application factory.
+
+Registers all routers, middleware, error handlers and startup logic.
+"""
+
+from __future__ import annotations
+
+import secrets
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import get_settings
+from app.core.errors import register_error_handlers
+from app.core.logging import configure_logging
+
+logger = structlog.get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Lifespan (startup / shutdown)
+# ---------------------------------------------------------------------------
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Run startup tasks; yield; run shutdown tasks."""
+    settings = get_settings()
+    configure_logging(settings.APP_ENV)
+
+    log = structlog.get_logger("startup")
+    log.info("NetraGraph backend starting", env=settings.APP_ENV)
+
+    # Ensure MinIO buckets exist
+    try:
+        from app.storage.minio_client import ensure_buckets
+
+        ensure_buckets()
+        log.info("MinIO buckets ready")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("MinIO bucket setup failed (will retry)", error=str(exc))
+
+    # Ensure Neo4j constraints (idempotent)
+    try:
+        from app.neo.client import ensure_constraints
+
+        ensure_constraints()
+        log.info("Neo4j constraints ready")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Neo4j constraint setup failed (will retry)", error=str(exc))
+
+    # Generate a setup token if no admin exists yet
+    _maybe_print_setup_token(settings, log)
+
+    log.info("NetraGraph backend ready")
+    yield
+    log.info("NetraGraph backend shutting down")
+
+
+def _maybe_print_setup_token(settings: object, log: object) -> None:
+    """Generate and print a setup token if the users table is empty."""
+    try:
+        from sqlalchemy import text
+
+        from app.db.session import SessionLocal
+
+        with SessionLocal() as session:
+            count = session.execute(text("SELECT COUNT(*) FROM users")).scalar()
+            if count == 0:
+                token = secrets.token_hex(16)  # 32 chars
+                # Store in settings cache for the setup endpoint to validate
+                import app.core.setup_state as _ss
+
+                _ss.SETUP_TOKEN = token
+                # noqa – this is intentional plain print so it appears in docker logs
+                print(f"SETUP TOKEN: {token}", flush=True)
+    except Exception:  # noqa: BLE001
+        # DB not migrated yet or first run; that's fine.
+        pass
+
+
+# ---------------------------------------------------------------------------
+# App factory
+# ---------------------------------------------------------------------------
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application."""
+    settings = get_settings()
+
+    app = FastAPI(
+        title="NetraGraph",
+        description="Criminal Network Intelligence Platform",
+        version="0.1.0",
+        docs_url="/api/docs" if settings.ENABLE_DOCS else None,
+        redoc_url="/api/redoc" if settings.ENABLE_DOCS else None,
+        openapi_url="/api/openapi.json" if settings.ENABLE_DOCS else None,
+        lifespan=lifespan,
+    )
+
+    # --- CORS ---
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # --- Request-ID middleware ---
+    @app.middleware("http")
+    async def add_request_id(request: Request, call_next: object) -> Response:
+        request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(request_id=request_id)
+        response: Response = await call_next(request)  # type: ignore[misc]
+        response.headers["X-Request-ID"] = request_id
+        return response
+
+    # --- Error handlers ---
+    register_error_handlers(app)
+
+    # --- Routers ---
+    _register_routers(app)
+
+    return app
+
+
+def _register_routers(app: FastAPI) -> None:
+    """Register all API routers with the /api prefix."""
+    from app.routers import health  # always present
+
+    app.include_router(health.router, prefix="/api")
+
+    # Remaining routers are stubs; they will be filled in later milestones.
+    _stub_routers = [
+        "auth",
+        "setup",
+        "users",
+        "branches",
+        "config",
+        "persons",
+        "duplicates",
+        "cases",
+        "evidence",
+        "graph",
+        "analytics",
+        "finance",
+        "hotspots",
+        "search",
+        "alerts",
+        "access_requests",
+        "notifications",
+        "imports",
+        "reports",
+        "chat",
+        "audit",
+        "dashboard",
+        "stream",
+    ]
+    for name in _stub_routers:
+        try:
+            import importlib
+
+            mod = importlib.import_module(f"app.routers.{name}")
+            app.include_router(mod.router, prefix="/api")
+        except (ImportError, AttributeError):
+            pass  # stub not yet wired – skip gracefully
+
+
+# ---------------------------------------------------------------------------
+# ASGI entry point
+# ---------------------------------------------------------------------------
+
+app = create_app()

@@ -1,0 +1,39 @@
+# Production overrides – applied on top of docker-compose.yml
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+services:
+  gateway:
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro  # TLS certs
+
+  # In production, databases do NOT publish ports to the host.
+  postgres:
+    ports: []
+
+  neo4j:
+    ports: []
+
+  minio:
+    ports: []
+
+  # Set APP_ENV=production so the backend refuses weak secrets.
+  backend:
+    environment:
+      APP_ENV: production
+      ENABLE_DOCS: "false"
+
+  worker:
+    environment:
+      APP_ENV: production
+
+  scheduler:
+    environment:
+      APP_ENV: production
+
+  change_processor:
+    environment:
+      APP_ENV: production

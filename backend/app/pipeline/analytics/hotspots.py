@@ -1,0 +1,1 @@
+# hotspots.py - stub

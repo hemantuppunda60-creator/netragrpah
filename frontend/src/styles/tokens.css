@@ -1,0 +1,44 @@
+/* Design tokens for NetraGraph (spec §13).
+   These CSS custom properties mirror the Tailwind theme and are used by
+   Cytoscape.js and other non-Tailwind consumers. */
+
+:root {
+  /* Accent */
+  --color-accent-50:  #f0f4ff;
+  --color-accent-500: #3f63f8;
+  --color-accent-600: #2546e8;
+  --color-accent-700: #1c35cc;
+
+  /* Surface */
+  --color-surface-50:  #f8fafc;
+  --color-surface-100: #f1f5f9;
+  --color-surface-200: #e2e8f0;
+  --color-surface-300: #cbd5e1;
+  --color-surface-500: #64748b;
+  --color-surface-700: #334155;
+  --color-surface-800: #1e293b;
+  --color-surface-900: #0f172a;
+  --color-surface-950: #020617;
+
+  /* Semantic */
+  --color-bg:        var(--color-surface-50);
+  --color-fg:        var(--color-surface-900);
+  --color-border:    var(--color-surface-200);
+  --color-muted:     var(--color-surface-500);
+  --color-primary:   var(--color-accent-500);
+
+  /* Graph */
+  --graph-node-default:    var(--color-accent-500);
+  --graph-edge-verified:   var(--color-surface-500);
+  --graph-edge-predicted:  #f59e0b;
+
+  /* Spacing */
+  --radius: 0.5rem;
+}
+
+.dark {
+  --color-bg:     var(--color-surface-950);
+  --color-fg:     var(--color-surface-50);
+  --color-border: var(--color-surface-700);
+  --color-muted:  var(--color-surface-400, #94a3b8);
+}
