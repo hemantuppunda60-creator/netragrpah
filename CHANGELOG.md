@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added – M-2 Dynamic configuration and shell
+- Idempotent reference configuration seeding (`core/seed.py`) run on startup for `system_settings`, `option_lists`, `extraction_rules`, `role_permissions`, and `dashboard_layouts`.
+- Redis-cached runtime stores (`core/settings_store.py`, `core/option_store.py`) with cache invalidation.
+- Transactional outbox (`core/events.py`), `change_processor` polling loop (`FOR UPDATE SKIP LOCKED`, retry backoff, Redis pub/sub), and SSE stream (`POST /api/stream/ticket`, `GET /api/stream?ticket=`) with per-user/role filtering.
+- Config, Dashboard, and Audit API routers (`routers/config.py`, `routers/dashboard.py`, `routers/audit.py`), including SHA-256 hash chain verification (`/api/audit/verify`) and CSV export (`/api/audit/export`).
+- Frontend `useLiveEvents` SSE hook, `usePublicConfig`, dynamic role-based `DashboardPage` with empty widget states, and administration screens (`UsersPage`, `OrgUnitsPage`, `ConfigPage`, `PermissionsPage`, `DashboardsLayoutPage`, `AuditLogPage`).
+- M-2 backend (`test_m2_dynamic_config.py`, 70 total passing) and frontend (`m2.admin.test.tsx`, 6 total passing) tests.
+
 ### Added – M-1 Foundation
 - Alembic migration `0001_initial` for extensions (`pg_trgm`), enums (`role_code`, `person_status`, `sharing_level`, `org_level`), `counters`, `org_units`, `users`, `refresh_tokens`, configuration tables (`role_permissions`, `system_settings`, `system_settings_history`, `option_lists`, `custom_field_defs`, `extraction_rules`, `dictionary_terms`, `dashboard_layouts`, `import_templates`), append-only `audit_log` with immutability triggers, and `change_events`.
 - SQLAlchemy 2.x ORM models for all M-1 tables.

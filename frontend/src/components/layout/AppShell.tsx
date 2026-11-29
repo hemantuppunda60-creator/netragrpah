@@ -31,6 +31,8 @@ import { LiveIndicator } from './LiveIndicator'
 import { NotificationBell } from './NotificationBell'
 import { CommandPalette } from './CommandPalette'
 import { IdleGuard } from './IdleGuard'
+import { useLiveStore } from '../../store/live'
+import { useLiveEvents } from '../../hooks/useLiveEvents'
 
 interface NavItem {
   to: string
@@ -149,6 +151,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation()
   const navigate = useNavigate()
   const { user, permissions, settings, logout } = useAuthStore()
+  const liveStatus = useLiveStore((s) => s.status)
+  useLiveEvents()
 
   const [collapsed, setCollapsed] = React.useState(false)
   const [mobileOpen, setMobileOpen] = React.useState(false)
@@ -288,7 +292,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Right controls */}
         <div className="flex items-center gap-2">
-          <LiveIndicator status="connected" />
+          <LiveIndicator status={liveStatus} />
           <NotificationBell />
           <ThemeToggle />
           {user && (

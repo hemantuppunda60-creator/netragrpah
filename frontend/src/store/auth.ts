@@ -15,6 +15,7 @@ interface AuthState {
   clearAuth: () => void
   hasPermission: (key: string) => boolean
   bootstrap: () => Promise<void>
+  refreshMe: () => Promise<void>
   login: (payload: {
     branch_code?: string
     officer_id: string
@@ -83,6 +84,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       })
     } catch {
       set({ initialized: true })
+    }
+  },
+
+  refreshMe: async () => {
+    try {
+      if (!get().token) return
+      const me = await api.get<MeResponse>('/auth/me')
+      set({
+        user: me.user,
+        permissions: me.permissions,
+        settings: me.settings,
+      })
+    } catch {
+      // ignore
     }
   },
 

@@ -31,3 +31,13 @@ Format: `[M-n] date – decision – reason`.
 | 2026-11-29 | Cache generated dev `SETUP_TOKEN` in-process in `app.core.setup_state` when `SETUP_TOKEN` env var is unset | `get_settings()` is `@lru_cache(maxsize=1)` so mutating `os.environ` alone did not persist across calls |
 | 2026-11-29 | Validate client IP with `ipaddress.ip_address` in `get_client_ip()` before writing to `INET` columns | Starlette `TestClient` sets `request.client.host = "testclient"`, which is invalid for PostgreSQL `INET` |
 | 2026-11-29 | Add `axe-core` as frontend devDependency for automated accessibility testing of `/login` and `/setup` | Required by M-1 pass condition ("axe passes on login and setup") |
+
+---
+
+## M-2 Decisions
+
+| Date | Decision | Reason / Spec reference |
+| --- | --- | --- |
+| 2026-11-29 | Cast `role_code[]` columns (`view_roles`, `edit_roles`) to `text[]` in raw SQL queries | `psycopg` v3 returns custom enum arrays as raw `"{}"` strings when queried via `text()`; casting to `text[]` yields native Python `list[str]` |
+| 2026-11-29 | Run backend pytest suite against an isolated `netragraph_test` database recreated per session | Keeps tests deterministic and prevents polluting or colliding with the local development database |
+| 2026-11-29 | Use `Response(status_code=204)` return type on FastAPI 204 endpoints | Prevents FastAPI/Pydantic assertion error (`Status code 204 must not have a response body`) under `from __future__ import annotations` |

@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import os
+import subprocess
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-# Use a real test DB or SQLite for unit tests (we use real PG in Docker for integration)
-# For unit tests that don't need DB, we mock the session.
-os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://netra:netra@postgres:5432/netragraph")
+# Use an isolated test database so tests never touch or depend on dev data.
+_BASE_DB_URL = os.environ.get(
+    "DATABASE_URL", "postgresql+psycopg://netra:netra@postgres:5432/netragraph"
+)
+_TEST_DB_URL = _BASE_DB_URL.rsplit("/", 1)[0] + "/netragraph_test"
+os.environ["DATABASE_URL"] = _TEST_DB_URL
 os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-at-least-32-chars-long!!")
 os.environ.setdefault("NEO4J_PASSWORD", "test-neo4j-password")
 os.environ.setdefault("MINIO_ACCESS_KEY", "testkey")
@@ -27,23 +31,30 @@ def anyio_backend() -> str:
 
 @pytest.fixture(scope="session")
 def db_engine():
-    """Create a test database engine and run migrations."""
+    """Create an isolated test database and run migrations."""
     import app.db.models  # noqa: F401 - register all models
 
-    settings_url = os.environ["DATABASE_URL"]
-    engine = create_engine(settings_url, pool_pre_ping=True)
-    # Run alembic migrations
-    import subprocess
+    # Recreate netragraph_test cleanly once per test session
+    admin_engine = create_engine(_BASE_DB_URL, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
+    with admin_engine.connect() as conn:
+        conn.execute(
+            text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = 'netragraph_test' AND pid <> pg_backend_pid()"
+            )
+        )
+        conn.execute(text("DROP DATABASE IF EXISTS netragraph_test"))
+        conn.execute(text("CREATE DATABASE netragraph_test"))
+    admin_engine.dispose()
 
-    result = subprocess.run(
+    engine = create_engine(_TEST_DB_URL, pool_pre_ping=True)
+    subprocess.run(
         ["python", "-m", "alembic", "upgrade", "head"],
         cwd="/app",
+        check=True,
         capture_output=True,
         text=True,
     )
-    if result.returncode != 0:
-        # Might already be migrated
-        pass
     yield engine
     engine.dispose()
 
@@ -59,7 +70,8 @@ def db_session(db_engine):
     yield session
 
     session.close()
-    transaction.rollback()
+    if transaction.is_active:
+        transaction.rollback()
     connection.close()
 
 

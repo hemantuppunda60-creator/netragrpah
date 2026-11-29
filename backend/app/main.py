@@ -52,6 +52,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception as exc:  # noqa: BLE001
         log.warning("Neo4j constraint setup failed (will retry)", error=str(exc))
 
+    # Seed reference configuration idempotently (§6.6)
+    try:
+        from app.core.seed import seed_reference_config
+        from app.db.session import SessionLocal
+
+        with SessionLocal() as session:
+            seed_reference_config(session)
+        log.info("Reference configuration seeded")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Reference config seed skipped/failed", error=str(exc))
+
     # Generate a setup token if no admin exists yet
     _maybe_print_setup_token(settings, log)
 

@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.core.audit import write_audit
 from app.core.errors import AppError
-from app.core.permissions import get_default_permissions
 from app.core.security import (
     create_access_token,
     generate_refresh_token,
@@ -27,7 +26,6 @@ from app.core.security import (
     hash_refresh_token,
 )
 from app.core.setup_state import get_setup_token, is_setup_done
-from app.db.models.config import RolePermission
 from app.db.models.user import RefreshToken, User
 from app.deps import get_client_ip, get_db
 
@@ -80,19 +78,13 @@ def complete_setup(body: SetupCompleteRequest, request: Request, db: DbDep):
     db.add(admin)
     db.flush()  # get admin.id
 
-    # Seed default permissions for all roles
-    for role, keys in {
-        "station_operator": get_default_permissions("station_operator"),
-        "investigating_officer": get_default_permissions("investigating_officer"),
-        "crime_analyst": get_default_permissions("crime_analyst"),
-        "administrator": get_default_permissions("administrator"),
-    }.items():
-        for key in keys:
-            rp = RolePermission(role=role, permission_key=key)
-            db.merge(rp)
+    # Seed reference config and set org_name + timezone
+    from app.core.seed import seed_reference_config
+    from app.core.settings_store import set_setting
 
-    # Seed core system settings
-    _seed_settings(db, body.org_name, body.timezone)
+    seed_reference_config(db)
+    set_setting(db, "general.org_name", body.org_name, admin.id)
+    set_setting(db, "general.default_timezone", body.timezone, admin.id)
 
     # Write audit row
     write_audit(

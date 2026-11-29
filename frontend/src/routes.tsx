@@ -4,7 +4,13 @@ import { useAuthStore } from './store/auth'
 import { AppShell } from './components/layout/AppShell'
 import { LoginPage } from './features/auth/LoginPage'
 import { SetupWizard } from './features/setup/SetupWizard'
-import { DashboardStubPage } from './pages/DashboardStub'
+import { DashboardPage } from './features/dashboard/DashboardPage'
+import { UsersPage } from './features/admin/UsersPage'
+import { OrgUnitsPage } from './features/admin/OrgUnitsPage'
+import { ConfigPage } from './features/admin/ConfigPage'
+import { PermissionsPage } from './features/admin/PermissionsPage'
+import { DashboardsLayoutPage } from './features/admin/DashboardsLayoutPage'
+import { AuditLogPage } from './features/admin/AuditLogPage'
 import { ForbiddenPage } from './pages/Forbidden'
 import { NotFoundPage } from './pages/NotFound'
 import { ComponentsPage } from './pages/dev/ComponentsPage'
@@ -63,7 +69,57 @@ export function AppRoutes() {
       {import.meta.env.DEV && <Route path="/dev/components" element={<ComponentsPage />} />}
 
       <Route element={<RequireAuth />}>
-        <Route path="/" element={<DashboardStubPage />} />
+        <Route path="/" element={<DashboardPage />} />
+
+        <Route
+          path="/admin/users"
+          element={
+            <RequirePermission permission="admin.users">
+              <UsersPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/admin/org"
+          element={
+            <RequirePermission permission="admin.org">
+              <OrgUnitsPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/admin/config"
+          element={
+            <RequirePermission permission="admin.config">
+              <ConfigPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/admin/permissions"
+          element={
+            <RequirePermission permission="admin.permissions">
+              <PermissionsPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/admin/dashboards"
+          element={
+            <RequirePermission permission="admin.dashboards">
+              <DashboardsLayoutPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/admin/audit"
+          element={
+            <RequirePermission permission="audit.view">
+              <AuditLogPage />
+            </RequirePermission>
+          }
+        />
+
         <Route path="/403" element={<ForbiddenPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

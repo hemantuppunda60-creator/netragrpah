@@ -31,10 +31,10 @@ Track milestone checklists here. Tick every box before starting the next milesto
 
 ## M-2  Dynamic configuration and shell  *(est. 4 days)*
 
-- [ ] Backend: reference config seeding, config endpoints, settings history, outbox, change_processor, Redis pub/sub, SSE
-- [ ] Frontend: app shell, live indicator, useLiveEvents hook, admin screens
-- [ ] Tests: dynamic config, SSE scope, permission change effect
-- [ ] **Pass condition**: option appears in another browser within 2 s; permission change takes effect without restart
+- [x] Backend: reference config seeding, config endpoints, settings history, outbox, change_processor, Redis pub/sub, SSE
+- [x] Frontend: app shell, live indicator, useLiveEvents hook, admin screens
+- [x] Tests: dynamic config, SSE scope, permission change effect
+- [x] **Pass condition**: option appears in another browser within 2 s; permission change takes effect without restart
 
 ---
 
