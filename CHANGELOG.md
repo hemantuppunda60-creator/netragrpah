@@ -40,3 +40,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `.env.example` with all variables from spec §5.2.
 - Nginx dev and production configs.
 - `docs/PROGRESS.md`, `docs/DECISIONS.md`, `docs/RUNBOOK.md`.
+
+## [0.4.0] - Milestone 4: Cases and evidence ingest
+
+### Added
+- Migration `0003_cases_and_evidence` and ORM models (`Case`, `CaseMember`, `CasePerson`, `CaseNote`, `Evidence`, `CallRecord`, `Transaction`, `LocationEvent`).
+- Case scoping (`can_view_case`, `can_edit_case`, `visible_cases_query`) in `app/core/scoping.py` and cleaning helpers in `app/pipeline/cleaning.py`.
+- File parsers (PDF with Tesseract OCR fallback, DOCX, TXT, JPG/PNG with OCR + EXIF GPS, CSV/XLSX/JSON chunked tabular parser) in `app/pipeline/parsers/`.
+- Celery task `ingest_evidence` in `app/pipeline/tasks.py` with MongoDB `raw_documents` + `ingest_logs` (`app/db/mongo.py`), SHA-256 duplicate skipping, and live SSE events.
+- Cases and Evidence REST endpoints (`/api/cases/*`, `/api/evidence/*`), `case_service.py`, case-bound `call_records`/`transactions` import support, and live `kpi_cases`/`recent_cases` dashboard widgets.
+- Frontend `CasesListPage`, `CreateCasePage`, `CaseWorkspacePage` (Overview + Evidence tabs, FileDropzone, Paste Text dialog, EvidenceDrawer), and M-4 backend/frontend test suites.

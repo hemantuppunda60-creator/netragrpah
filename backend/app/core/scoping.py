@@ -5,11 +5,14 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import and_, exists, false, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.core.normalise import mask_value
-from app.core.permissions import REGISTRY_VIEW_SENSITIVE
+from app.core.permissions import CASE_READ, CASE_WRITE, REGISTRY_VIEW_SENSITIVE
+from app.db.models.cases import Case, CaseMember
+from app.db.models.config import SystemSetting
+from app.db.models.org import OrgUnit
 from app.deps import _load_granted_keys
 
 
@@ -80,3 +83,145 @@ def apply_person_masking(
     out["identifiers"] = masked_idents
     out["masked"] = True
     return out
+
+
+def _get_bool_setting(db: Session, key: str, default: bool = True) -> bool:
+    row = db.get(SystemSetting, key)
+    if row is None:
+        return default
+    val = row.value
+    if isinstance(val, dict) and "v" in val:
+        val = val["v"]
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        return val.lower() in {"1", "true", "yes"}
+    return bool(val)
+
+
+def _has_active_grant(db: Session, user_id: uuid.UUID, case_id: uuid.UUID) -> bool:
+    """Check approved, non-expired, non-revoked access_grants if table exists (M-7)."""
+    exists_tbl = db.execute(text("SELECT to_regclass('public.access_grants')")).scalar_one_or_none()
+    if not exists_tbl:
+        return False
+    row = db.execute(
+        text(
+            "SELECT 1 FROM access_grants WHERE requester_id = :uid AND case_id = :cid "
+            "AND status = 'approved' AND revoked_at IS NULL "
+            "AND (expires_at IS NULL OR expires_at > now()) LIMIT 1"
+        ),
+        {"uid": str(user_id), "cid": str(case_id)},
+    ).first()
+    return row is not None
+
+
+def _unit_district_and_state(
+    db: Session, unit_id: uuid.UUID | None
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    if unit_id is None:
+        return None, None
+    unit = db.get(OrgUnit, unit_id)
+    if unit is None:
+        return None, None
+    district_id = unit.district_id or (unit.id if unit.level == "district" else None)
+    state_id = unit.state_id or (unit.id if unit.level == "state" else None)
+    return district_id, state_id
+
+
+def can_view_case(db: Session, user: Any, case: Case) -> bool:
+    """Return True if user may view case under §8.4 scoping rules."""
+    granted = _load_granted_keys(user.role, db)
+    if case.is_deleted or CASE_READ not in granted:
+        return False
+
+    is_member = (
+        db.execute(
+            select(CaseMember.case_id).where(
+                CaseMember.case_id == case.id,
+                CaseMember.user_id == user.id,
+            )
+        ).first()
+        is not None
+    )
+    if is_member:
+        return True
+
+    branch_wide = _get_bool_setting(db, "security.branch_wide_case_read", default=True)
+    scope_ids = get_scope_unit_ids(db, user.branch_id)
+    if branch_wide and (scope_ids is None or case.branch_id in scope_ids):
+        return True
+
+    user_dist, user_state = _unit_district_and_state(db, user.branch_id)
+    case_dist, case_state = _unit_district_and_state(db, case.branch_id)
+    if case.sharing_level == "district" and user_dist is not None and user_dist == case_dist:
+        return True
+    if case.sharing_level == "state" and user_state is not None and user_state == case_state:
+        return True
+
+    return _has_active_grant(db, user.id, case.id)
+
+
+def can_edit_case(db: Session, user: Any, case: Case) -> bool:
+    """Return True if user may edit case under §8.4 (creator or write-member)."""
+    if not can_view_case(db, user, case):
+        return False
+    granted = _load_granted_keys(user.role, db)
+    if CASE_WRITE not in granted:
+        return False
+    if case.created_by == user.id:
+        return True
+    member_access = db.execute(
+        select(CaseMember.access).where(
+            CaseMember.case_id == case.id,
+            CaseMember.user_id == user.id,
+        )
+    ).scalar_one_or_none()
+    return member_access == "write"
+
+
+def visible_cases_query(db: Session, user: Any):
+    """Return a SQLAlchemy Select[Case] filtered to cases visible to user (§8.4)."""
+    stmt = select(Case).where(Case.is_deleted.is_(False))
+    granted = _load_granted_keys(user.role, db)
+    if CASE_READ not in granted:
+        return stmt.where(false())
+
+    member_exists = exists(
+        select(CaseMember.case_id).where(
+            CaseMember.case_id == Case.id,
+            CaseMember.user_id == user.id,
+        )
+    )
+    clauses: list[Any] = [member_exists]
+
+    branch_wide = _get_bool_setting(db, "security.branch_wide_case_read", default=True)
+    scope_ids = get_scope_unit_ids(db, user.branch_id)
+    if scope_ids is None:
+        if branch_wide:
+            return stmt
+    else:
+        if branch_wide and scope_ids:
+            clauses.append(Case.branch_id.in_(scope_ids))
+
+        user_dist, user_state = _unit_district_and_state(db, user.branch_id)
+        if user_dist is not None:
+            dist_units = select(OrgUnit.id).where(
+                or_(OrgUnit.id == user_dist, OrgUnit.district_id == user_dist)
+            )
+            clauses.append(and_(Case.sharing_level == "district", Case.branch_id.in_(dist_units)))
+        if user_state is not None:
+            state_units = select(OrgUnit.id).where(
+                or_(OrgUnit.id == user_state, OrgUnit.state_id == user_state)
+            )
+            clauses.append(and_(Case.sharing_level == "state", Case.branch_id.in_(state_units)))
+
+    exists_tbl = db.execute(text("SELECT to_regclass('public.access_grants')")).scalar_one_or_none()
+    if exists_tbl:
+        grant_exists = text(
+            "EXISTS (SELECT 1 FROM access_grants ag WHERE ag.case_id = cases.id "
+            "AND ag.requester_id = :grant_uid AND ag.status = 'approved' "
+            "AND ag.revoked_at IS NULL AND (ag.expires_at IS NULL OR ag.expires_at > now()))"
+        ).bindparams(grant_uid=str(user.id))
+        clauses.append(grant_exists)
+
+    return stmt.where(or_(*clauses))

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Download } from 'lucide-react'
 import { api, HttpError } from '../../api/client'
@@ -57,9 +57,12 @@ const STEPS = [
 export function ImportWizardPage() {
   const token = useAuthStore((s) => s.token)
   const queryClient = useQueryClient()
+  const [searchParams] = useSearchParams()
+  const boundCaseId = searchParams.get('caseId')
+  const initialRecordType = searchParams.get('recordType') || 'persons'
 
   const [step, setStep] = React.useState(0)
-  const [recordType, setRecordType] = React.useState('persons')
+  const [recordType, setRecordType] = React.useState(initialRecordType)
   const [files, setFiles] = React.useState<File[]>([])
   const [job, setJob] = React.useState<UploadResponse | null>(null)
   const [mapping, setMapping] = React.useState<Record<string, string | null>>({})
@@ -104,7 +107,7 @@ export function ImportWizardPage() {
       if (!job) throw new Error('No job')
       await api.put(`/imports/${job.id}/mapping`, {
         mapping,
-        options: { update_existing: true },
+        options: { update_existing: true, ...(boundCaseId ? { case_id: boundCaseId } : {}) },
         save_template_name: templateName.trim() || null,
       })
       return api.post<ValidateResponse>(`/imports/${job.id}/validate`)

@@ -49,10 +49,10 @@ Track milestone checklists here. Tick every box before starting the next milesto
 
 ## M-4  Cases and evidence ingest  *(est. 6 days)*
 
-- [ ] Backend: cases CRUD, evidence upload, Celery ingest, parsers, MongoDB storage, ingest log
-- [ ] Frontend: cases list, workspace, Evidence tab, live ingest chips
-- [ ] Tests: parsers, failure isolation, scope
-- [ ] **Pass condition**: upload updates status live; failures show reasons; branch scope enforced
+- [x] Backend: cases CRUD, evidence upload, Celery ingest, parsers, MongoDB storage, ingest log
+- [x] Frontend: cases list, workspace, Evidence tab, live ingest chips
+- [x] Tests: parsers, failure isolation, scope
+- [x] **Pass condition**: upload updates status live; failures show reasons; branch scope enforced
 
 ---
 

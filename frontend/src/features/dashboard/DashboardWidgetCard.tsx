@@ -134,6 +134,20 @@ export function DashboardWidgetCard({
     )
   }
 
+  if (widget.key === 'kpi_cases') {
+    const total = (data.data.total as number) ?? 0
+    const byStatus = (data.data.by_status as Record<string, number>) ?? {}
+    const openCount = byStatus.open ?? 0
+    return (
+      <StatCard
+        title={meta.title}
+        value={total}
+        delta={`${openCount} open`}
+        className="h-full"
+      />
+    )
+  }
+
   if (widget.key === 'import_jobs') {
     const items =
       (data.data.items as {

@@ -73,6 +73,38 @@ RECORD_CATALOGUE: dict[str, dict[str, Any]] = {
             "phone",
         ],
     },
+    "call_records": {
+        "permission": "evidence.upload",
+        "required": ["caller", "receiver", "started_at"],
+        "fields": [
+            "case_code",
+            "caller",
+            "receiver",
+            "started_at",
+            "duration_seconds",
+            "call_type",
+            "tower_id",
+            "imei",
+            "lat",
+            "lng",
+        ],
+    },
+    "transactions": {
+        "permission": "evidence.upload",
+        "required": ["txn_time", "from_account", "to_account", "amount"],
+        "fields": [
+            "case_code",
+            "txn_time",
+            "from_account",
+            "to_account",
+            "amount",
+            "txn_ref",
+            "from_name",
+            "to_name",
+            "channel",
+            "description",
+        ],
+    },
 }
 
 _SYNONYMS: dict[str, list[str]] = {
@@ -85,6 +117,12 @@ _SYNONYMS: dict[str, list[str]] = {
     "source_branch_code": ["branchcode", "stationcode", "branch"],
     "person_code": ["personid", "pcode"],
     "officer_id": ["officerid", "username", "serviceno"],
+    "amount": ["amt", "value", "txnamount", "debit", "credit"],
+    "started_at": ["calltime", "datetime", "timestamp"],
+    "from_account": ["sender", "debitacct", "source"],
+    "to_account": ["receiver", "beneficiary", "creditacct"],
+    "case_code": ["caseno", "caseid", "firno"],
+    "txn_time": ["txndate", "datetime", "timestamp"],
 }
 
 
@@ -313,6 +351,8 @@ def execute_import_job(db: Session, job_id: uuid.UUID) -> dict[str, int]:
     error_rows = 0
     errors: list[dict[str, Any]] = []
     affected_person_ids: list[str] = []
+    affected_case_ids: set[str] = set()
+    default_case_id = options.get("case_id")
 
     batch_size = 500
     for start in range(0, len(raw_rows), batch_size):
@@ -336,6 +376,14 @@ def execute_import_job(db: Session, job_id: uuid.UUID) -> dict[str, int]:
                     _import_org_row(db, mapped, branch_map)
                 elif record_type == "users":
                     _import_user_row(db, mapped, branch_map, created_by)
+                elif record_type == "call_records":
+                    cid = _import_call_record_row(db, mapped, default_case_id)
+                    if cid:
+                        affected_case_ids.add(cid)
+                elif record_type == "transactions":
+                    cid = _import_transaction_row(db, mapped, default_case_id)
+                    if cid:
+                        affected_case_ids.add(cid)
                 ok_rows += 1
             except Exception as exc:  # noqa: BLE001
                 error_rows += 1
@@ -388,6 +436,7 @@ def execute_import_job(db: Session, job_id: uuid.UUID) -> dict[str, int]:
             "job_id": str(job_id),
             "record_type": record_type,
             "person_ids": affected_person_ids[:500],
+            "case_ids": list(affected_case_ids)[:500],
         },
     )
     db.commit()
@@ -592,3 +641,107 @@ def _import_user_row(
             "cby": str(created_by),
         },
     )
+
+
+def _resolve_case_id_for_import(
+    db: Session, mapped: dict[str, Any], default_case_id: str | None
+) -> str:
+    if default_case_id:
+        return str(default_case_id)
+    ccode = str(mapped.get("case_code") or "").strip()
+    if not ccode:
+        raise ValueError("case_code or case_id is required")
+    cid = db.execute(
+        text("SELECT id FROM cases WHERE case_code = :cc AND NOT is_deleted"),
+        {"cc": ccode},
+    ).scalar()
+    if not cid:
+        raise ValueError(f"Case {ccode} not found")
+    return str(cid)
+
+
+def _import_call_record_row(
+    db: Session, mapped: dict[str, Any], default_case_id: str | None
+) -> str:
+    from app.pipeline.cleaning import parse_datetime, phone_e164
+
+    cid = _resolve_case_id_for_import(db, mapped, default_case_id)
+    caller = phone_e164(str(mapped.get("caller") or ""))
+    receiver = phone_e164(str(mapped.get("receiver") or ""))
+    started_at = parse_datetime(str(mapped.get("started_at") or ""))
+    if not caller or not receiver or not started_at:
+        raise ValueError("caller, receiver, and started_at are required and must be valid")
+    exists = db.execute(
+        text(
+            "SELECT 1 FROM call_records WHERE case_id = :cid AND caller = :c "
+            "AND receiver = :r AND started_at = :st LIMIT 1"
+        ),
+        {"cid": cid, "c": caller, "r": receiver, "st": started_at},
+    ).first()
+    if exists:
+        return cid
+    dur = mapped.get("duration_seconds")
+    db.execute(
+        text("""
+            INSERT INTO call_records (id, case_id, caller, receiver, started_at, duration_seconds, call_type, tower_id, imei, lat, lng)
+            VALUES (:id, :cid, :c, :r, :st, :dur, :ct, :tw, :im, :lat, :lng)
+            """),
+        {
+            "id": str(uuid.uuid4()),
+            "cid": cid,
+            "c": caller,
+            "r": receiver,
+            "st": started_at,
+            "dur": int(float(dur)) if dur else None,
+            "ct": mapped.get("call_type"),
+            "tw": mapped.get("tower_id"),
+            "im": mapped.get("imei"),
+            "lat": float(mapped["lat"]) if mapped.get("lat") else None,
+            "lng": float(mapped["lng"]) if mapped.get("lng") else None,
+        },
+    )
+    return cid
+
+
+def _import_transaction_row(
+    db: Session, mapped: dict[str, Any], default_case_id: str | None
+) -> str:
+    from app.pipeline.cleaning import digits, parse_amount, parse_datetime, upi_vpa
+
+    cid = _resolve_case_id_for_import(db, mapped, default_case_id)
+    txn_time = parse_datetime(str(mapped.get("txn_time") or ""))
+    amount = parse_amount(mapped.get("amount"))
+    fa_raw = str(mapped.get("from_account") or "").strip()
+    ta_raw = str(mapped.get("to_account") or "").strip()
+    from_acct = upi_vpa(fa_raw) or digits(fa_raw) or fa_raw.lower()
+    to_acct = upi_vpa(ta_raw) or digits(ta_raw) or ta_raw.lower()
+    if not txn_time or amount is None or amount < 0 or not from_acct or not to_acct:
+        raise ValueError("txn_time, from_account, to_account, and non-negative amount are required")
+    txn_ref = str(mapped.get("txn_ref") or "").strip() or None
+    if txn_ref:
+        exists = db.execute(
+            text("SELECT 1 FROM transactions WHERE case_id = :cid AND txn_ref = :tr LIMIT 1"),
+            {"cid": cid, "tr": txn_ref},
+        ).first()
+        if exists:
+            return cid
+    db.execute(
+        text("""
+            INSERT INTO transactions (id, case_id, txn_ref, txn_time, from_account, to_account, from_name, to_name, amount, channel, description)
+            VALUES (:id, :cid, :tr, :tt, :fa, :ta, :fn, :tn, :amt, :ch, :desc)
+            """),
+        {
+            "id": str(uuid.uuid4()),
+            "cid": cid,
+            "tr": txn_ref,
+            "tt": txn_time,
+            "fa": from_acct,
+            "ta": to_acct,
+            "fn": mapped.get("from_name"),
+            "tn": mapped.get("to_name"),
+            "amt": amount,
+            "ch": mapped.get("channel"),
+            "desc": mapped.get("description"),
+        },
+    )
+    return cid

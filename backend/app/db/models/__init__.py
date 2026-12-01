@@ -3,6 +3,16 @@
 from __future__ import annotations
 
 from app.db.models.audit import AuditLog, ChangeEvent  # noqa: F401
+from app.db.models.cases import (  # noqa: F401
+    CallRecord,
+    Case,
+    CaseMember,
+    CaseNote,
+    CasePerson,
+    Evidence,
+    LocationEvent,
+    Transaction,
+)
 from app.db.models.config import (  # noqa: F401
     CustomFieldDef,
     DashboardLayout,

@@ -51,10 +51,33 @@ def dispatch_event(kind: str, case_id: str | None, payload: dict[str, Any]) -> N
     if kind == "import.finished":
         publish_live("registry.changed", payload)
         publish_live("import.done", payload)
+        if payload.get("case_ids"):
+            for cid in payload["case_ids"]:
+                publish_live("case.changed", {"case_id": cid}, case_id=str(cid))
         return
 
-    # Later milestones (M-3+) will dispatch Celery tasks here for
-    # evidence.*, person.*, case.*, import.finished, graph.loaded.
+    if kind in ("evidence.uploaded", "evidence.reprocess"):
+        ev_id = payload.get("evidence_id")
+        if ev_id:
+            from app.pipeline.tasks import ingest_evidence
+
+            ingest_evidence.delay(str(ev_id))
+        if case_id:
+            publish_live("evidence.changed", {"case_id": case_id, **payload}, case_id=case_id)
+        return
+
+    if kind == "evidence.deleted":
+        if case_id:
+            publish_live("evidence.changed", {"case_id": case_id, **payload}, case_id=case_id)
+            publish_live("case.changed", {"case_id": case_id}, case_id=case_id)
+        return
+
+    if kind in ("case.updated", "case.people_changed"):
+        if case_id:
+            publish_live("case.changed", {"case_id": case_id, **payload}, case_id=case_id)
+        return
+
+    # Later milestones (M-5+) will dispatch Celery tasks here for graph.loaded, analyse_case, etc.
     logger.debug("change_event_handled", kind=kind, case_id=case_id)
 
 

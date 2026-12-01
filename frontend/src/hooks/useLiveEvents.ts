@@ -51,24 +51,27 @@ export function useLiveEvents() {
           void queryClient.invalidateQueries({ queryKey: ['dashboard', 'widget', 'audit_recent'] })
         })
 
-        const genericEvents = [
-          'case.changed',
-          'case.updated',
-          'registry.changed',
-          'person.updated',
-          'alert.created',
-          'access.changed',
-          'evidence.changed',
-          'ingest.done',
-          'ingest.failed',
-          'analysis.done',
-          'import.progress',
-          'import.done',
-          'notification.created',
-        ]
-        for (const evName of genericEvents) {
+        const eventInvalidations: Record<string, string[][]> = {
+          'case.changed': [['dashboard'], ['cases'], ['case']],
+          'case.updated': [['dashboard'], ['cases'], ['case']],
+          'registry.changed': [['dashboard'], ['persons'], ['duplicates']],
+          'person.updated': [['dashboard'], ['persons'], ['duplicates']],
+          'alert.created': [['dashboard'], ['alerts']],
+          'access.changed': [['dashboard'], ['access']],
+          'evidence.changed': [['dashboard'], ['evidence'], ['cases'], ['case']],
+          'ingest.progress': [['evidence']],
+          'ingest.done': [['dashboard'], ['evidence'], ['cases'], ['case']],
+          'ingest.failed': [['dashboard'], ['evidence'], ['cases'], ['case']],
+          'analysis.done': [['dashboard'], ['cases'], ['case']],
+          'import.progress': [['dashboard'], ['imports']],
+          'import.done': [['dashboard'], ['imports'], ['persons']],
+          'notification.created': [['dashboard'], ['notifications']],
+        }
+        for (const [evName, keys] of Object.entries(eventInvalidations)) {
           source.addEventListener(evName, () => {
-            void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+            for (const key of keys) {
+              void queryClient.invalidateQueries({ queryKey: key })
+            }
           })
         }
 

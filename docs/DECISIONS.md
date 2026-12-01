@@ -50,3 +50,13 @@ Format: `[M-n] date – decision – reason`.
 | --- | --- | --- |
 | 2026-11-29 | Add `sharing_level` (`branch`, `district`, `state`) and `external_ref` (partial unique index) to `persons` in `0002_registry_and_imports` | Needed by §14.4 person drawer sharing selector and §15.4 idempotent re-uploads |
 | 2026-11-29 | Execute `POST /api/imports/{id}/run` in 500-row streaming transactions with MinIO storage (and `/tmp` fallback in isolated tests) | Keeps memory constant and guarantees idempotency across re-uploads even when MinIO is mocked |
+
+---
+
+## M-4 Decisions
+
+| Date | Decision | Reason / Spec reference |
+| --- | --- | --- |
+| 2026-12-01 | Use `csv.reader` on the first 15 lines for CSV header detection before `pandas.read_csv(..., chunksize=5000)` | Prevents `pandas` C-parser tokenization failures when bank/CDR CSVs include single-column preamble lines above the table header |
+| 2026-12-01 | Two-pass column matching in `tabular.py` (exact synonym matches before fuzzy RapidFuzz matching) | Ensures exact `Debit`/`Credit` columns in single-account bank statements are not misclassified as `from_account`/`to_account` |
+| 2026-12-01 | Store evidence bytes in MinIO `evidence` bucket with `/tmp/netragraph_uploads` fallback | Supports both production MinIO streaming and isolated test runs |

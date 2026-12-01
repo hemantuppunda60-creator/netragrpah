@@ -9,7 +9,9 @@ from fastapi import APIRouter, Query
 from sqlalchemy import text
 
 from app.core.errors import AppError
+from app.core.scoping import visible_cases_query
 from app.core.seed import DEFAULT_DASHBOARD_LAYOUTS
+from app.db.models.cases import Case
 from app.deps import CurrentUser, DbDep, _load_granted_keys
 from app.routers.config import WIDGET_CATALOGUE
 
@@ -178,5 +180,42 @@ def get_widget_data(
             "generated_at": now_iso,
         }
 
-    # Registry / Case / Analysis widgets return empty state until M-3..M-7 tables exist
+    if widget_key == "kpi_cases":
+        vis = db.scalars(visible_cases_query(db, current_user)).all()
+        if not vis:
+            return {"state": "empty", "data": {}, "generated_at": now_iso}
+        by_status: dict[str, int] = {}
+        for c in vis:
+            by_status[c.status] = by_status.get(c.status, 0) + 1
+        return {
+            "state": "ok",
+            "data": {"total": len(vis), "by_status": by_status},
+            "generated_at": now_iso,
+        }
+
+    if widget_key == "recent_cases":
+        vis = db.scalars(
+            visible_cases_query(db, current_user).order_by(Case.updated_at.desc()).limit(6)
+        ).all()
+        if not vis:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        return {
+            "state": "ok",
+            "data": {
+                "items": [
+                    {
+                        "id": str(c.id),
+                        "case_code": c.case_code,
+                        "title": c.title,
+                        "status": c.status,
+                        "analysis_state": c.analysis_state,
+                        "updated_at": c.updated_at.isoformat(),
+                    }
+                    for c in vis
+                ]
+            },
+            "generated_at": now_iso,
+        }
+
+    # Remaining analysis/intelligence widgets return empty state until M-5..M-8
     return {"state": "empty", "data": {}, "generated_at": now_iso}

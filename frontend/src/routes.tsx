@@ -14,6 +14,9 @@ import { AuditLogPage } from './features/admin/AuditLogPage'
 import { PeopleListPage } from './features/registry/PeopleListPage'
 import { PersonProfilePage } from './features/registry/PersonProfilePage'
 import { DuplicatesPage } from './features/registry/DuplicatesPage'
+import { CasesListPage } from './features/cases/CasesListPage'
+import { CreateCasePage } from './features/cases/CreateCasePage'
+import { CaseWorkspacePage } from './features/cases/CaseWorkspacePage'
 import { ImportWizardPage } from './features/imports/ImportWizardPage'
 import { ForbiddenPage } from './pages/Forbidden'
 import { NotFoundPage } from './pages/NotFound'
@@ -76,6 +79,31 @@ export function AppRoutes() {
         <Route path="/" element={<DashboardPage />} />
 
         <Route
+          path="/cases"
+          element={
+            <RequirePermission permission="case.read">
+              <CasesListPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/cases/new"
+          element={
+            <RequirePermission permission="case.create">
+              <CreateCasePage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/cases/:caseCode"
+          element={
+            <RequirePermission permission="case.read">
+              <CaseWorkspacePage />
+            </RequirePermission>
+          }
+        />
+
+        <Route
           path="/registry"
           element={
             <RequirePermission permission="registry.read">
@@ -102,7 +130,7 @@ export function AppRoutes() {
         <Route
           path="/import"
           element={
-            <RequirePermission permission={['registry.import', 'admin.import']}>
+            <RequirePermission permission={['registry.import', 'admin.import', 'evidence.upload']}>
               <ImportWizardPage />
             </RequirePermission>
           }
