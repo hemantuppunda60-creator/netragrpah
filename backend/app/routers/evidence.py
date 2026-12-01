@@ -6,6 +6,7 @@ import hashlib
 import io
 import re
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -17,13 +18,16 @@ from app.config import get_settings
 from app.core.audit import write_audit
 from app.core.errors import AppError
 from app.core.events import write_change_event
-from app.core.permissions import EVIDENCE_DELETE, EVIDENCE_READ, EVIDENCE_UPLOAD
+from app.core.permissions import CASE_WRITE, EVIDENCE_DELETE, EVIDENCE_READ, EVIDENCE_UPLOAD
 from app.core.scoping import can_edit_case, can_view_case
 from app.core.settings_store import get_setting
 from app.db.models.cases import Case, Evidence
+from app.db.models.config import DictionaryTerm
+from app.db.models.registry import Person
 from app.db.models.user import User
 from app.db.mongo import get_mongo_db
 from app.deps import CurrentUser, DbDep, require_permission
+from app.pipeline.graph_load import rekey_person_graph
 from app.services.case_service import require_case_edit, resolve_case_or_404
 from app.storage.minio_client import get_minio_client
 
@@ -391,3 +395,146 @@ def delete_evidence(
     )
     db.commit()
     return {"deleted": True, "id": str(ev.id)}
+
+
+class EntityCorrectIn(BaseModel):
+    action: str
+    new_type: str | None = None
+    person_code: str | None = None
+
+
+@router.get("/evidence/{evidence_id}/extraction", dependencies=[require_permission(EVIDENCE_READ)])
+def get_evidence_extraction(
+    evidence_id: str,
+    current_user: CurrentUser,
+    db: DbDep,
+) -> dict[str, Any]:
+    ev, _ = _resolve_evidence_or_404(db, evidence_id, current_user)
+    mdb = get_mongo_db()
+    doc = mdb.extraction_results.find_one({"evidence_id": str(ev.id)}, {"_id": 0})
+    if not doc:
+        return {"evidence_id": str(ev.id), "entities": [], "relations": [], "stats": {}}
+    return doc
+
+
+@router.post(
+    "/evidence/{evidence_id}/entities/{entity_id}/correct",
+    dependencies=[require_permission(CASE_WRITE)],
+)
+def correct_extracted_entity(
+    evidence_id: str,
+    entity_id: str,
+    body: EntityCorrectIn,
+    current_user: CurrentUser,
+    db: DbDep,
+) -> dict[str, Any]:
+    if body.action not in ("reject", "retype", "link_person", "add"):
+        raise AppError(422, "VALIDATION_ERROR", "Invalid correction action.")
+
+    ev, case = _resolve_evidence_or_404(db, evidence_id, current_user)
+    if not can_edit_case(db, current_user, case):
+        raise AppError(403, "FORBIDDEN", "Write access to this case is required.")
+
+    mdb = get_mongo_db()
+    doc = mdb.extraction_results.find_one({"evidence_id": str(ev.id)})
+    if not doc:
+        raise AppError(404, "NOT_FOUND", "Extraction result not found.")
+
+    entities = doc.get("entities", [])
+    target_ent = next((e for e in entities if e.get("id") == entity_id), None)
+    if target_ent is None:
+        raise AppError(404, "NOT_FOUND", "Entity not found in extraction.")
+
+    mdb.entity_corrections.insert_one(
+        {
+            "case_id": str(case.id),
+            "evidence_id": str(ev.id),
+            "text": target_ent.get("text"),
+            "normalized": target_ent.get("normalized"),
+            "action": body.action,
+            "new_type": body.new_type,
+            "person_code": body.person_code,
+            "user_id": str(current_user.id),
+            "created_at": datetime.now(UTC),
+        }
+    )
+
+    if body.action == "link_person" and body.person_code:
+        person = (
+            db.query(Person)
+            .filter(Person.person_code == body.person_code, Person.is_deleted.is_(False))
+            .first()
+        )
+        if person is None:
+            raise AppError(404, "NOT_FOUND", "Target registry person not found.")
+        old_key = target_ent.get("graph_key")
+        target_ent["graph_key"] = person.person_code
+        target_ent["person_id"] = str(person.id)
+        target_ent["person_status"] = person.status
+        target_ent["resolution_status"] = "resolved"
+        target_ent["matched_by"] = "manual"
+        mdb.extraction_results.update_one(
+            {"evidence_id": str(ev.id)},
+            {"$set": {"entities": entities}},
+        )
+        if old_key and old_key.startswith("U:"):
+            rekey_person_graph(
+                old_key,
+                person.person_code,
+                person_id=str(person.id),
+                name=person.full_name,
+                status=person.status,
+            )
+        # Feed learning dictionary (§10.6c)
+        term_text = (target_ent.get("text") or "").strip()
+        if term_text:
+            exists_term = (
+                db.query(DictionaryTerm)
+                .filter(
+                    DictionaryTerm.dictionary == "aliases",
+                    DictionaryTerm.term == term_text,
+                    DictionaryTerm.canonical == person.person_code,
+                )
+                .first()
+            )
+            if not exists_term:
+                db.add(
+                    DictionaryTerm(
+                        dictionary="aliases",
+                        term=term_text,
+                        canonical=person.person_code,
+                        entity_type="Person",
+                        source="learned",
+                    )
+                )
+    elif body.action == "retype" and body.new_type:
+        target_ent["type"] = body.new_type
+        mdb.extraction_results.update_one(
+            {"evidence_id": str(ev.id)},
+            {"$set": {"entities": entities}},
+        )
+    elif body.action == "reject":
+        target_ent["resolution_status"] = "rejected"
+        mdb.extraction_results.update_one(
+            {"evidence_id": str(ev.id)},
+            {"$set": {"entities": entities}},
+        )
+
+    write_audit(
+        db,
+        action="entity.correct",
+        user_id=current_user.id,
+        officer_id=current_user.officer_id,
+        object_type="evidence",
+        object_id=str(ev.id),
+        details={"entity_id": entity_id, "action": body.action, "person_code": body.person_code},
+    )
+    write_change_event(
+        db,
+        kind="case.people_changed",
+        case_id=case.id,
+        entity_ref=str(ev.id),
+        payload={"case_id": str(case.id), "evidence_id": str(ev.id)},
+    )
+    db.commit()
+    return {"ok": True, "entity": target_ent}

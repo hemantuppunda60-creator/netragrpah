@@ -60,3 +60,12 @@ Format: `[M-n] date – decision – reason`.
 | 2026-12-01 | Use `csv.reader` on the first 15 lines for CSV header detection before `pandas.read_csv(..., chunksize=5000)` | Prevents `pandas` C-parser tokenization failures when bank/CDR CSVs include single-column preamble lines above the table header |
 | 2026-12-01 | Two-pass column matching in `tabular.py` (exact synonym matches before fuzzy RapidFuzz matching) | Ensures exact `Debit`/`Credit` columns in single-account bank statements are not misclassified as `from_account`/`to_account` |
 | 2026-12-01 | Store evidence bytes in MinIO `evidence` bucket with `/tmp/netragraph_uploads` fallback | Supports both production MinIO streaming and isolated test runs |
+
+---
+
+## M-5 Decisions
+
+| Date | Decision | Reason / Spec reference |
+| --- | --- | --- |
+| 2026-12-01 | Load `spacy.load("en_core_web_sm")` with fallback to `spacy.blank("en")` + sentencizer + title-case/role-cue NER | Ensures entity extraction and sentence splitting work reliably in offline/slim builds where `en_core_web_sm` is not pre-downloaded |
+| 2026-12-01 | Add `diff` JSONB column to `analysis_runs` in `0004_analysis_runs_and_graph` | Required by §14.6 Overview "What changed" panel and incremental live graph updates |

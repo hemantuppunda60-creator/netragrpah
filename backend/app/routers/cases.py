@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
@@ -13,6 +13,7 @@ from sqlalchemy import exists, or_, text
 from app.core.audit import write_audit
 from app.core.errors import AppError
 from app.core.events import write_change_event
+from app.core.normalise import next_person_code, normalise_name
 from app.core.permissions import (
     CASE_ASSIGN,
     CASE_CREATE,
@@ -21,10 +22,13 @@ from app.core.permissions import (
     CASE_WRITE,
 )
 from app.core.scoping import can_edit_case, visible_cases_query
-from app.db.models.cases import Case, CaseMember, CaseNote, CasePerson
+from app.db.models.cases import Case, CaseMember, CaseNote, CasePerson, Evidence
+from app.db.models.config import DictionaryTerm
 from app.db.models.registry import Person
 from app.db.models.user import User
+from app.db.mongo import get_mongo_db
 from app.deps import CurrentUser, DbDep, require_permission
+from app.pipeline.graph_load import rekey_person_graph
 from app.services.case_service import (
     add_case_member,
     add_case_note,
@@ -420,4 +424,243 @@ def list_case_activity_endpoint(
             }
             for r in rows
         ]
+    }
+
+
+class ResolvePersonIn(BaseModel):
+    unresolved_key: str
+    action: str  # link | create | keep_unlinked | ignore
+    person_id: str | None = None
+    full_name: str | None = None
+    role: str = "other"
+
+
+@router.get("/{case_id}/people/unresolved", dependencies=[require_permission(CASE_READ)])
+def list_unresolved_people(
+    case_id: str,
+    current_user: CurrentUser,
+    db: DbDep,
+) -> dict[str, Any]:
+    case = resolve_case_or_404(db, case_id, current_user)
+    mdb = get_mongo_db()
+    grouped: dict[str, dict[str, Any]] = {}
+    ev_names = {
+        str(e.id): e.original_filename
+        for e in db.query(Evidence)
+        .filter(Evidence.case_id == case.id, Evidence.is_deleted.is_(False))
+        .all()
+    }
+    for doc in mdb.extraction_results.find({"case_id": str(case.id)}):
+        ev_id = str(doc.get("evidence_id"))
+        for ent in doc.get("entities", []):
+            if ent.get("type") == "Person" and ent.get("resolution_status") == "unresolved":
+                ukey = str(ent.get("graph_key"))
+                if ukey not in grouped:
+                    grouped[ukey] = {
+                        "unresolved_key": ukey,
+                        "name": ent.get("text"),
+                        "normalized": ent.get("normalized"),
+                        "role_hint": ent.get("role_hint", "other"),
+                        "sentence": ent.get("sentence"),
+                        "evidence_id": ev_id,
+                        "filename": ev_names.get(ev_id, "evidence"),
+                        "suggestions": ent.get("suggestions", []),
+                        "mentions": 1,
+                    }
+                else:
+                    grouped[ukey]["mentions"] += 1
+    return {"items": list(grouped.values())}
+
+
+@router.post("/{case_id}/people/resolve", dependencies=[require_permission(CASE_WRITE)])
+def resolve_unresolved_person(
+    case_id: str,
+    body: ResolvePersonIn,
+    current_user: CurrentUser,
+    db: DbDep,
+) -> dict[str, Any]:
+    if body.action not in ("link", "create", "keep_unlinked", "ignore"):
+        raise AppError(422, "VALIDATION_ERROR", "Invalid resolution action.")
+
+    case = require_case_edit(db, case_id, current_user)
+    mdb = get_mongo_db()
+    ukey = body.unresolved_key
+
+    # Find representative name/normalized from extraction_results
+    rep_name = body.full_name or ukey.split(":")[-1].replace("_", " ").title()
+    rep_norm = normalise_name(rep_name)
+
+    person: Person | None = None
+    if body.action == "link":
+        if not body.person_id:
+            raise AppError(422, "VALIDATION_ERROR", "person_id is required for link action.")
+        person = db.get(Person, uuid.UUID(body.person_id))
+        if person is None or person.is_deleted:
+            raise AppError(404, "NOT_FOUND", "Target person not found.")
+    elif body.action == "create":
+        pcode = next_person_code(db)
+        person = Person(
+            person_code=pcode,
+            full_name=rep_name,
+            normalized_name=rep_norm,
+            status="recorded",
+            source_branch_id=case.branch_id,
+            created_by=current_user.id,
+        )
+        db.add(person)
+        db.flush()
+        write_audit(
+            db,
+            action="person.create",
+            user_id=current_user.id,
+            officer_id=current_user.officer_id,
+            object_type="person",
+            object_id=str(person.id),
+            details={"person_code": pcode, "from_case": str(case.id)},
+        )
+
+    if person is not None:
+        existing_cp = (
+            db.query(CasePerson)
+            .filter(
+                CasePerson.case_id == case.id,
+                CasePerson.person_id == person.id,
+                CasePerson.role == (body.role or "other"),
+            )
+            .first()
+        )
+        if existing_cp is None:
+            db.add(
+                CasePerson(
+                    case_id=case.id,
+                    person_id=person.id,
+                    role=body.role or "other",
+                    added_by=current_user.id,
+                )
+            )
+        rekey_person_graph(
+            ukey,
+            person.person_code,
+            person_id=str(person.id),
+            name=person.full_name,
+            status=person.status,
+        )
+        # Update extraction_results & store learned alias
+        for doc in mdb.extraction_results.find({"case_id": str(case.id)}):
+            ents = doc.get("entities", [])
+            changed = False
+            for ent in ents:
+                if ent.get("graph_key") == ukey:
+                    ent["graph_key"] = person.person_code
+                    ent["person_id"] = str(person.id)
+                    ent["person_status"] = person.status
+                    ent["resolution_status"] = "resolved"
+                    ent["matched_by"] = "manual"
+                    rep_name = ent.get("text") or rep_name
+                    changed = True
+            if changed:
+                mdb.extraction_results.update_one(
+                    {"_id": doc["_id"]},
+                    {"$set": {"entities": ents}},
+                )
+        mdb.entity_corrections.insert_one(
+            {
+                "case_id": str(case.id),
+                "evidence_id": None,
+                "text": rep_name,
+                "normalized": rep_norm,
+                "action": "link_person",
+                "person_code": person.person_code,
+                "user_id": str(current_user.id),
+                "created_at": datetime.now(UTC),
+            }
+        )
+        if rep_name:
+            exists_term = (
+                db.query(DictionaryTerm)
+                .filter(
+                    DictionaryTerm.dictionary == "aliases",
+                    DictionaryTerm.term == rep_name,
+                    DictionaryTerm.canonical == person.person_code,
+                )
+                .first()
+            )
+            if not exists_term:
+                db.add(
+                    DictionaryTerm(
+                        dictionary="aliases",
+                        term=rep_name,
+                        canonical=person.person_code,
+                        entity_type="Person",
+                        source="learned",
+                    )
+                )
+
+    elif body.action in ("keep_unlinked", "ignore"):
+        new_status = "kept_unlinked" if body.action == "keep_unlinked" else "ignored"
+        for doc in mdb.extraction_results.find({"case_id": str(case.id)}):
+            ents = doc.get("entities", [])
+            changed = False
+            for ent in ents:
+                if ent.get("graph_key") == ukey:
+                    ent["resolution_status"] = new_status
+                    rep_norm = ent.get("normalized") or rep_norm
+                    rep_name = ent.get("text") or rep_name
+                    changed = True
+            if changed:
+                mdb.extraction_results.update_one(
+                    {"_id": doc["_id"]},
+                    {"$set": {"entities": ents}},
+                )
+        if body.action == "ignore":
+            mdb.entity_corrections.insert_one(
+                {
+                    "case_id": str(case.id),
+                    "evidence_id": None,
+                    "text": rep_name,
+                    "normalized": rep_norm,
+                    "action": "reject",
+                    "user_id": str(current_user.id),
+                    "created_at": datetime.now(UTC),
+                }
+            )
+            from app.neo.client import get_neo4j_driver
+
+            with get_neo4j_driver().session() as session:
+                session.run(
+                    "MATCH (p:Person {key: $ukey})-[l:LINK {case_id: $cid}]-() DELETE l",
+                    ukey=ukey,
+                    cid=str(case.id),
+                )
+                session.run(
+                    "MATCH (:Case {case_id: $cid})-[i:INCLUDES]->(p:Person {key: $ukey}) DELETE i",
+                    ukey=ukey,
+                    cid=str(case.id),
+                )
+
+    write_audit(
+        db,
+        action="case.person_resolve",
+        user_id=current_user.id,
+        officer_id=current_user.officer_id,
+        object_type="case",
+        object_id=str(case.id),
+        details={
+            "unresolved_key": ukey,
+            "action": body.action,
+            "person_code": person.person_code if person else None,
+        },
+    )
+    write_change_event(
+        db,
+        kind="case.people_changed",
+        case_id=case.id,
+        entity_ref=ukey,
+        payload={"case_id": str(case.id), "unresolved_key": ukey, "action": body.action},
+    )
+    db.commit()
+    return {
+        "ok": True,
+        "action": body.action,
+        "person_code": person.person_code if person else None,
     }

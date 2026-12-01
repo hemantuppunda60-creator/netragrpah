@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.core.events import publish_live, write_change_event
 from app.core.settings_store import get_setting
+from app.db.models.analysis import AnalysisRun
 from app.db.models.cases import (
     CallRecord,
     Case,
@@ -27,7 +28,10 @@ from app.db.models.cases import (
 from app.db.mongo import ensure_mongo_indexes, get_mongo_db
 from app.db.session import SessionLocal
 from app.pipeline.cleaning import normalize_text
+from app.pipeline.extract import extract_entities, extract_relations, extract_structured_edges
+from app.pipeline.graph_load import load_evidence_graph
 from app.pipeline.parsers import ParseError, parse_evidence_file
+from app.pipeline.resolve import resolve_entities
 from app.storage.minio_client import get_minio_client
 from app.workers.celery_app import celery_app
 
@@ -249,7 +253,81 @@ def run_ingest_evidence(db: Session, evidence_id: str) -> dict[str, Any]:
         )
         _emit_progress(ev.case_id, ev.id, "structured_data", 50)
 
-        # Step 10: Finish (100%) - Steps 6-9 (NLP/graph) added in M-5
+        # Step 6: Extract entities (65%)
+        t_ent = _utc_now()
+        entities = extract_entities(db, case_id=ev.case_id, pages=cleaned_pages)
+        _record_step("extract_entities", t_ent, True, f"entities={len(entities)}")
+        _emit_progress(ev.case_id, ev.id, "extract_entities", 65)
+
+        # Step 7: Extract relations (75%)
+        t_rel = _utc_now()
+        relations = extract_relations(db, pages=cleaned_pages, entities=entities)
+        structured_edges = extract_structured_edges(db, case_id=ev.case_id, evidence_id=ev.id)
+        _record_step(
+            "extract_relations",
+            t_rel,
+            True,
+            f"relations={len(relations)}, structured={len(structured_edges)}",
+        )
+        _emit_progress(ev.case_id, ev.id, "extract_relations", 75)
+
+        # Step 8: Resolve (85%)
+        t_res = _utc_now()
+        entities, registry_links = resolve_entities(
+            db, case_id=ev.case_id, entities=entities, relations=relations
+        )
+        mdb.extraction_results.update_one(
+            {"evidence_id": str(ev.id)},
+            {
+                "$set": {
+                    "evidence_id": str(ev.id),
+                    "case_id": str(ev.case_id),
+                    "run_id": None,
+                    "status": "done",
+                    "entities": entities,
+                    "relations": relations,
+                    "stats": {
+                        "entity_count": len(entities),
+                        "relation_count": len(relations),
+                        "structured_edge_count": len(structured_edges),
+                        "unresolved_people": sum(
+                            1 for e in entities if e.get("resolution_status") == "unresolved"
+                        ),
+                    },
+                    "created_at": _utc_now(),
+                }
+            },
+            upsert=True,
+        )
+        _record_step(
+            "resolve",
+            t_res,
+            True,
+            f"registry_links={len(registry_links)}",
+        )
+        _emit_progress(ev.case_id, ev.id, "resolve", 85)
+
+        # Step 9: Load graph (95%)
+        t_grp = _utc_now()
+        if case is not None:
+            g_stats = load_evidence_graph(
+                db,
+                case=case,
+                evidence_id=ev.id,
+                entities=entities,
+                relations=relations,
+                structured_edges=structured_edges,
+                registry_links=registry_links,
+            )
+            _record_step(
+                "load_graph",
+                t_grp,
+                True,
+                f"nodes={g_stats['nodes']}, links={g_stats['links']}",
+            )
+        _emit_progress(ev.case_id, ev.id, "load_graph", 95)
+
+        # Step 10: Finish (100%)
         t_fin = _utc_now()
         ev.ingest_status = "done"
         ev.ingest_finished_at = t_fin
@@ -346,6 +424,117 @@ def ingest_evidence(self: Any, evidence_id: str) -> dict[str, Any]:
                 case_id=str(ev.case_id),
             )
         return {"status": "failed", "error": str(exc)}
+    finally:
+        db.close()
+        if lock is not None:
+            with contextlib.suppress(Exception):
+                lock.release()
+
+
+def run_analyse_case(
+    db: Session,
+    case_id: str,
+    *,
+    mode: str = "full",
+    trigger: str = "evidence",
+) -> dict[str, Any]:
+    """Execute §10.9 case analysis skeleton (graph version + run tracking + live events)."""
+    cid = uuid.UUID(case_id)
+    case = db.get(Case, cid)
+    if case is None or case.is_deleted:
+        return {"status": "missing"}
+
+    run = AnalysisRun(case_id=cid, trigger=trigger, state="running")
+    db.add(run)
+    case.analysis_state = "running"
+    db.commit()
+    db.refresh(run)
+
+    publish_live(
+        "analysis.started",
+        {"case_id": case_id, "run_id": str(run.id), "mode": mode},
+        case_id=case_id,
+    )
+
+    try:
+        from app.neo.client import get_neo4j_driver
+
+        driver = get_neo4j_driver()
+        with driver.session() as session:
+            rec = session.run(
+                """
+                MATCH (c:Case {case_id: $cid})-[:INCLUDES]->(e)
+                WITH count(DISTINCT e) AS node_count
+                OPTIONAL MATCH ()-[l:LINK {case_id: $cid}]->()
+                RETURN node_count, count(DISTINCT l) AS edge_count
+                """,
+                cid=case_id,
+            ).single()
+            node_count = int(rec["node_count"]) if rec else 0
+            edge_count = int(rec["edge_count"]) if rec else 0
+
+        case.graph_version = int(case.graph_version or 0) + 1
+        case.analysis_state = "idle"
+        case.analysis_updated_at = _utc_now()
+        run.state = "done"
+        run.finished_at = _utc_now()
+        run.stats = {"nodes": node_count, "edges": edge_count, "mode": mode}
+        run.diff = {"new_nodes": node_count, "new_links": edge_count}
+        db.commit()
+
+        publish_live(
+            "analysis.done",
+            {
+                "case_id": case_id,
+                "run_id": str(run.id),
+                "graph_version": case.graph_version,
+                "stats": run.stats,
+            },
+            case_id=case_id,
+        )
+        return {"status": "done", "run_id": str(run.id), "graph_version": case.graph_version}
+    except Exception as exc:
+        case.analysis_state = "failed"
+        run.state = "failed"
+        run.finished_at = _utc_now()
+        run.error = str(exc)[:500]
+        db.commit()
+        return {"status": "failed", "error": str(exc)}
+
+
+@celery_app.task(name="app.pipeline.tasks.analyse_case", queue="analytics", bind=True)
+def analyse_case(
+    self: Any, case_id: str, mode: str = "full", trigger: str = "evidence"
+) -> dict[str, Any]:
+    """Celery wrapper for run_analyse_case with Redis lock and rerun coalescing (§10.9)."""
+    settings = get_settings()
+    r = None
+    lock = None
+    try:
+        import redis
+
+        r = redis.from_url(settings.REDIS_URL)
+        lock = r.lock(f"lock:case:{case_id}:analysis", timeout=600)
+        if not lock.acquire(blocking=False):
+            r.set(f"rerun:{case_id}", mode, ex=600)
+            return {"status": "coalesced"}
+    except Exception:
+        lock = None
+
+    db = SessionLocal()
+    try:
+        res = run_analyse_case(db, case_id, mode=mode, trigger=trigger)
+        if r is not None:
+            rerun_mode = r.get(f"rerun:{case_id}")
+            if rerun_mode:
+                r.delete(f"rerun:{case_id}")
+                res = run_analyse_case(
+                    db,
+                    case_id,
+                    mode=rerun_mode.decode() if isinstance(rerun_mode, bytes) else str(rerun_mode),
+                    trigger="coalesced",
+                )
+        return res
     finally:
         db.close()
         if lock is not None:

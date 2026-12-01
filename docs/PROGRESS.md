@@ -58,10 +58,10 @@ Track milestone checklists here. Tick every box before starting the next milesto
 
 ## M-5  Extraction, resolution, graph loading, live updates  *(est. 7 days)*
 
-- [ ] Backend: entity extraction, relation rules, resolution, Neo4j loader, analyse_case, graph endpoints
-- [ ] Frontend: extraction review, Graph tab, legend, filters, dossier, live delta
-- [ ] Tests: extraction, loader idempotency, graph delta, resolution rules
-- [ ] **Pass condition**: upload → entities + links within seconds; graph appears and animates
+- [x] Backend: entity extraction, relation rules, resolution, Neo4j loader, analyse_case, graph endpoints
+- [x] Frontend: extraction review, Graph tab, legend, filters, dossier, live delta
+- [x] Tests: extraction, loader idempotency, graph delta, resolution rules
+- [x] **Pass condition**: upload → entities + links within seconds; graph appears and animates
 
 ---
 

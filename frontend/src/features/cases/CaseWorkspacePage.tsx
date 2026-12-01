@@ -23,6 +23,7 @@ import { ErrorState } from '../../components/common/ErrorState'
 import { FileDropzone } from '../../components/common/FileDropzone'
 import { KeyValueList } from '../../components/common/KeyValueList'
 import { StatCard } from '../../components/common/StatCard'
+import { GraphTab } from './GraphTab'
 
 interface CaseDetail {
   id: string
@@ -121,6 +122,7 @@ export function CaseWorkspacePage() {
   const [drawerTab, setDrawerTab] = React.useState<'original' | 'extracted' | 'log'>('original')
   const [noteBody, setNoteBody] = React.useState('')
   const [confirmCloseStatus, setConfirmCloseStatus] = React.useState<string | null>(null)
+  const [reviewOpen, setReviewOpen] = React.useState(false)
 
   const decodedCode = caseCode ? decodeURIComponent(caseCode) : ''
 
@@ -154,6 +156,80 @@ export function CaseWorkspacePage() {
     queryKey: ['evidence', 'detail', selectedEvidenceId],
     queryFn: () => api.get<EvidenceDetail>(`/evidence/${selectedEvidenceId}`),
     enabled: Boolean(selectedEvidenceId),
+  })
+
+  const extractionQuery = useQuery({
+    queryKey: ['extraction', selectedEvidenceId],
+    queryFn: () =>
+      api.get<{
+        entities: Array<{
+          id: string
+          type: string
+          text: string
+          confidence: number
+          page: number
+          sentence: string
+          resolution_status?: string
+          matched_by?: string | null
+        }>
+        relations: Array<{
+          id: string
+          predicate: string
+          confidence: number
+          sentence: string
+          page: number
+        }>
+      }>(`/evidence/${selectedEvidenceId}/extraction`),
+    enabled: Boolean(selectedEvidenceId && drawerTab === 'extracted'),
+  })
+
+  const unresolvedQuery = useQuery({
+    queryKey: ['unresolved', caseId],
+    queryFn: () =>
+      api.get<{
+        items: Array<{
+          unresolved_key: string
+          name: string
+          role_hint: string
+          sentence: string
+          filename: string
+          mentions: number
+          suggestions: Array<{
+            person_id: string
+            person_code: string
+            full_name: string
+            score: number
+          }>
+        }>
+      }>(`/cases/${caseId}/people/unresolved`),
+    enabled: Boolean(caseId),
+  })
+
+  const resolveMut = useMutation({
+    mutationFn: (payload: {
+      unresolved_key: string
+      action: 'link' | 'create' | 'keep_unlinked' | 'ignore'
+      person_id?: string
+      full_name?: string
+      role?: string
+    }) => api.post(`/cases/${caseId}/people/resolve`, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['unresolved', caseId] })
+      void queryClient.invalidateQueries({ queryKey: ['graph', caseId] })
+      void queryClient.invalidateQueries({ queryKey: ['case', decodedCode] })
+      pushToast({ variant: 'success', title: 'Person resolution saved' })
+    },
+    onError: (err: unknown) => {
+      pushToast({ variant: 'danger', title: err instanceof Error ? err.message : 'Resolution failed' })
+    },
+  })
+
+  const rerunAnalysisMut = useMutation({
+    mutationFn: () => api.post(`/cases/${caseId}/analysis/run`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['case', decodedCode] })
+      pushToast({ variant: 'info', title: 'Analysis queued' })
+    },
   })
 
   const statusMut = useMutation({
@@ -316,6 +392,16 @@ export function CaseWorkspacePage() {
                 )}
               </select>
             )}
+            {permissions.includes('analysis.run') && (
+              <Button
+                variant="secondary"
+                onClick={() => rerunAnalysisMut.mutate()}
+                disabled={rerunAnalysisMut.isPending}
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                Re-run analysis
+              </Button>
+            )}
             {permissions.includes('evidence.upload') && c.can_edit && (
               <Button onClick={() => setTab('evidence')}>
                 <Upload className="h-4 w-4" aria-hidden="true" />
@@ -326,7 +412,7 @@ export function CaseWorkspacePage() {
         </div>
 
         <div className="mt-3 flex gap-4 border-t border-border pt-2.5 text-sm">
-          {(['overview', 'evidence'] as const).map((t) => (
+          {(['overview', 'evidence', 'graph'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -413,8 +499,108 @@ export function CaseWorkspacePage() {
         </div>
       )}
 
+      {activeTab === 'graph' && <GraphTab caseId={c.id} />}
+
       {activeTab === 'evidence' && (
         <div className="space-y-4">
+          {(unresolvedQuery.data?.items.length ?? 0) > 0 && (
+            <div className="flex items-center justify-between rounded-md border border-warning/40 bg-warning-soft px-4 py-2.5 text-sm">
+              <span className="font-medium text-text">
+                {unresolvedQuery.data?.items.length} people need review
+              </span>
+              <Button size="sm" variant="secondary" onClick={() => setReviewOpen(!reviewOpen)}>
+                {reviewOpen ? 'Hide review panel' : 'Review unresolved'}
+              </Button>
+            </div>
+          )}
+
+          {reviewOpen && (unresolvedQuery.data?.items.length ?? 0) > 0 && (
+            <Card className="p-4 space-y-3">
+              <h3 className="text-sm font-semibold text-text">Extraction review panel</h3>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {(unresolvedQuery.data?.items ?? []).map((u) => (
+                  <div
+                    key={u.unresolved_key}
+                    className="rounded-md border border-border bg-surface-2 p-3 text-xs space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-text">{u.name}</span>
+                      <Badge variant="warning">{u.role_hint}</Badge>
+                    </div>
+                    <p className="text-text-2 line-clamp-2">{u.sentence}</p>
+                    <div className="text-text-3">Source: {u.filename}</div>
+                    {u.suggestions.length > 0 && (
+                      <div className="space-y-1 pt-1">
+                        {u.suggestions.map((sg) => (
+                          <div
+                            key={sg.person_id}
+                            className="flex items-center justify-between rounded border border-border bg-surface px-2 py-1"
+                          >
+                            <span>
+                              {sg.full_name} ({sg.person_code}) · {Math.round(sg.score * 100)}%
+                            </span>
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                resolveMut.mutate({
+                                  unresolved_key: u.unresolved_key,
+                                  action: 'link',
+                                  person_id: sg.person_id,
+                                  role: u.role_hint,
+                                })
+                              }
+                            >
+                              This is {sg.full_name}
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          resolveMut.mutate({
+                            unresolved_key: u.unresolved_key,
+                            action: 'create',
+                            full_name: u.name,
+                            role: u.role_hint,
+                          })
+                        }
+                      >
+                        New person
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          resolveMut.mutate({
+                            unresolved_key: u.unresolved_key,
+                            action: 'keep_unlinked',
+                          })
+                        }
+                      >
+                        Keep unlinked
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          resolveMut.mutate({
+                            unresolved_key: u.unresolved_key,
+                            action: 'ignore',
+                          })
+                        }
+                      >
+                        Ignore
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
           {permissions.includes('evidence.upload') && c.can_edit && (
             <Card className="p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -684,9 +870,60 @@ export function CaseWorkspacePage() {
               </pre>
             )}
             {drawerTab === 'extracted' && (
-              <p className="text-text-2">
-                Entity and relation extraction appears here in Milestone 5.
-              </p>
+              <div className="space-y-4">
+                <div>
+                  <h4 className="mb-2 text-xs font-semibold uppercase text-text-3">
+                    Entities ({extractionQuery.data?.entities.length ?? 0})
+                  </h4>
+                  {(extractionQuery.data?.entities ?? []).length === 0 ? (
+                    <p className="text-text-3">No entities extracted yet.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {(extractionQuery.data?.entities ?? []).map((ent) => (
+                        <div
+                          key={ent.id}
+                          className="rounded border border-border bg-surface-2 p-2.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-text">
+                              {ent.text}{' '}
+                              <Badge variant="neutral" className="ml-1">
+                                {ent.type}
+                              </Badge>
+                            </span>
+                            <span className="text-text-3">
+                              p. {ent.page} · {Math.round(ent.confidence * 100)}%
+                            </span>
+                          </div>
+                          {ent.matched_by && (
+                            <div className="mt-1 text-accent">{ent.matched_by}</div>
+                          )}
+                          <p className="mt-1 text-text-2">{ent.sentence}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <h4 className="mb-2 text-xs font-semibold uppercase text-text-3">
+                    Relations ({extractionQuery.data?.relations.length ?? 0})
+                  </h4>
+                  <div className="space-y-1.5">
+                    {(extractionQuery.data?.relations ?? []).map((rel) => (
+                      <div
+                        key={rel.id}
+                        className="rounded border border-border bg-surface-2 p-2 text-xs"
+                      >
+                        <div className="flex justify-between font-medium text-text">
+                          <span>{rel.predicate}</span>
+                          <span className="text-text-3">p. {rel.page}</span>
+                        </div>
+                        <p className="mt-0.5 text-text-2">{rel.sentence}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             )}
             {drawerTab === 'log' && (
               <div className="space-y-2">

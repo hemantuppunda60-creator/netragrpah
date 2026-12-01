@@ -50,3 +50,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Celery task `ingest_evidence` in `app/pipeline/tasks.py` with MongoDB `raw_documents` + `ingest_logs` (`app/db/mongo.py`), SHA-256 duplicate skipping, and live SSE events.
 - Cases and Evidence REST endpoints (`/api/cases/*`, `/api/evidence/*`), `case_service.py`, case-bound `call_records`/`transactions` import support, and live `kpi_cases`/`recent_cases` dashboard widgets.
 - Frontend `CasesListPage`, `CreateCasePage`, `CaseWorkspacePage` (Overview + Evidence tabs, FileDropzone, Paste Text dialog, EvidenceDrawer), and M-4 backend/frontend test suites.
+
+## [0.5.0] - Milestone 5: Extraction, resolution, graph loading, live updates
+
+### Added
+- Migration `0004_analysis_runs_and_graph` and ORM models (`AnalysisRun`, `AnalysisFlag`, `LinkPrediction`).
+- Entity & relation extraction (`app/pipeline/extract/`): active regex rules, dictionary alternations, spaCy NER/sentencizer with Person confidence adjustments, and R1–R8 + structured `call_records`/`transactions` edges.
+- Entity resolution (`app/pipeline/resolve.py`), idempotent Neo4j graph loader & re-keying (`app/pipeline/graph_load.py`), Neo4j constraints (`app/neo/client.py`), and `analyse_case` skeleton (`app/pipeline/tasks.py`, `app/workers/change_processor.py`).
+- Extraction review & graph endpoints (`/api/evidence/{id}/extraction`, `/api/evidence/{id}/entities/{entity_id}/correct`, `/api/cases/{id}/people/unresolved`, `/api/cases/{id}/people/resolve`, `/api/cases/{id}/graph*`, `/api/cases/{id}/analysis/*`).
+- Frontend Cytoscape visual language (`lib/graph-style.ts`), `GraphTab` (toolbar, filters, legend, List fallback, Dossier drawer, edge popover), `CaseWorkspacePage` Extracted tab & Extraction review panel, and M-5 tests.

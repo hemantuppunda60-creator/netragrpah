@@ -67,17 +67,35 @@ def dispatch_event(kind: str, case_id: str | None, payload: dict[str, Any]) -> N
         return
 
     if kind == "evidence.deleted":
+        ev_id = payload.get("evidence_id")
+        if ev_id:
+            from app.pipeline.graph_load import remove_evidence_links
+
+            remove_evidence_links(str(ev_id))
         if case_id:
+            from app.pipeline.tasks import analyse_case
+
+            analyse_case.delay(case_id, "full", "evidence")
             publish_live("evidence.changed", {"case_id": case_id, **payload}, case_id=case_id)
             publish_live("case.changed", {"case_id": case_id}, case_id=case_id)
         return
 
+    if kind == "graph.loaded":
+        if case_id:
+            from app.pipeline.tasks import analyse_case
+
+            analyse_case.delay(case_id, "full", "evidence")
+        return
+
     if kind in ("case.updated", "case.people_changed"):
         if case_id:
+            if kind == "case.people_changed":
+                from app.pipeline.tasks import analyse_case
+
+                analyse_case.delay(case_id, "full", "edit")
             publish_live("case.changed", {"case_id": case_id, **payload}, case_id=case_id)
         return
 
-    # Later milestones (M-5+) will dispatch Celery tasks here for graph.loaded, analyse_case, etc.
     logger.debug("change_event_handled", kind=kind, case_id=case_id)
 
 
