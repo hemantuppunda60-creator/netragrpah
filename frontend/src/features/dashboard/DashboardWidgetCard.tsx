@@ -121,6 +121,53 @@ export function DashboardWidgetCard({
     )
   }
 
+  if (widget.key === 'kpi_registry') {
+    const total = (data.data.total as number) ?? 0
+    const idents = (data.data.identifiers as number) ?? 0
+    return (
+      <StatCard
+        title={meta.title}
+        value={total}
+        delta={`${idents} identifiers`}
+        className="h-full"
+      />
+    )
+  }
+
+  if (widget.key === 'import_jobs') {
+    const items =
+      (data.data.items as {
+        id: string
+        record_type: string
+        filename: string
+        status: string
+        ok_rows: number | null
+      }[]) ?? []
+    return (
+      <Card className="h-full">
+        <CardHeader
+          title={meta.title}
+          actions={
+            <Link to="/import" className="text-xs font-medium text-accent hover:underline">
+              New import
+            </Link>
+          }
+        />
+        <ul className="divide-y divide-border text-xs">
+          {items.map((job) => (
+            <li key={job.id} className="flex items-center justify-between py-2">
+              <div className="truncate">
+                <span className="font-medium text-text">{job.filename}</span>
+                <span className="ml-2 text-text-3">{job.record_type}</span>
+              </div>
+              <StatusBadge status={job.status} label={`${job.status} (${job.ok_rows ?? 0})`} />
+            </li>
+          ))}
+        </ul>
+      </Card>
+    )
+  }
+
   if (widget.key === 'system_health') {
     const services = (data.data.services as { name: string; status: string }[]) ?? []
     return (

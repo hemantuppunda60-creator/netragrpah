@@ -41,3 +41,12 @@ Format: `[M-n] date – decision – reason`.
 | 2026-11-29 | Cast `role_code[]` columns (`view_roles`, `edit_roles`) to `text[]` in raw SQL queries | `psycopg` v3 returns custom enum arrays as raw `"{}"` strings when queried via `text()`; casting to `text[]` yields native Python `list[str]` |
 | 2026-11-29 | Run backend pytest suite against an isolated `netragraph_test` database recreated per session | Keeps tests deterministic and prevents polluting or colliding with the local development database |
 | 2026-11-29 | Use `Response(status_code=204)` return type on FastAPI 204 endpoints | Prevents FastAPI/Pydantic assertion error (`Status code 204 must not have a response body`) under `from __future__ import annotations` |
+
+---
+
+## M-3 Decisions
+
+| Date | Decision | Reason / Spec reference |
+| --- | --- | --- |
+| 2026-11-29 | Add `sharing_level` (`branch`, `district`, `state`) and `external_ref` (partial unique index) to `persons` in `0002_registry_and_imports` | Needed by §14.4 person drawer sharing selector and §15.4 idempotent re-uploads |
+| 2026-11-29 | Execute `POST /api/imports/{id}/run` in 500-row streaming transactions with MinIO storage (and `/tmp` fallback in isolated tests) | Keeps memory constant and guarantees idempotency across re-uploads even when MinIO is mocked |

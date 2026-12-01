@@ -14,5 +14,13 @@ from app.db.models.config import (  # noqa: F401
     SystemSetting,
     SystemSettingHistory,
 )
+from app.db.models.imports import ImportJob  # noqa: F401
 from app.db.models.org import OrgUnit  # noqa: F401
+from app.db.models.registry import (  # noqa: F401
+    DuplicateCandidate,
+    Identifier,
+    Person,
+    PersonMerge,
+    PersonRelation,
+)
 from app.db.models.user import RefreshToken, User  # noqa: F401

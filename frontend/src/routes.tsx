@@ -11,6 +11,10 @@ import { ConfigPage } from './features/admin/ConfigPage'
 import { PermissionsPage } from './features/admin/PermissionsPage'
 import { DashboardsLayoutPage } from './features/admin/DashboardsLayoutPage'
 import { AuditLogPage } from './features/admin/AuditLogPage'
+import { PeopleListPage } from './features/registry/PeopleListPage'
+import { PersonProfilePage } from './features/registry/PersonProfilePage'
+import { DuplicatesPage } from './features/registry/DuplicatesPage'
+import { ImportWizardPage } from './features/imports/ImportWizardPage'
 import { ForbiddenPage } from './pages/Forbidden'
 import { NotFoundPage } from './pages/NotFound'
 import { ComponentsPage } from './pages/dev/ComponentsPage'
@@ -70,6 +74,47 @@ export function AppRoutes() {
 
       <Route element={<RequireAuth />}>
         <Route path="/" element={<DashboardPage />} />
+
+        <Route
+          path="/registry"
+          element={
+            <RequirePermission permission="registry.read">
+              <PeopleListPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/registry/duplicates"
+          element={
+            <RequirePermission permission="duplicates.review">
+              <DuplicatesPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/registry/:personCode"
+          element={
+            <RequirePermission permission="registry.read">
+              <PersonProfilePage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/import"
+          element={
+            <RequirePermission permission={['registry.import', 'admin.import']}>
+              <ImportWizardPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/import/:jobId"
+          element={
+            <RequirePermission permission={['registry.import', 'admin.import']}>
+              <ImportWizardPage />
+            </RequirePermission>
+          }
+        />
 
         <Route
           path="/admin/users"

@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added – M-3 Registry and import wizard
+- Alembic migration `0002_registry_and_imports` and ORM models (`persons`, `identifiers`, `person_relations`, `duplicate_candidates`, `person_merges`, `import_jobs`).
+- Canonical normalisation (`core/normalise.py`), org-unit scoping & §8.6 masking (`core/scoping.py`), and §11.2 duplicate scoring (`services/dedupe_service.py`).
+- Backend routers: `persons` (trigram + identifier search, duplicate check, status guard, identifiers, relations, timeline), `duplicates` (queue, side-by-side detail, transactional merge with `person_merges` snapshot & audit, reject), and `imports` (5-step wizard, RapidFuzz column auto-mapping, 500-row streaming batch execution, saved templates, `errors.csv`).
+- Live `kpi_registry` and `import_jobs` dashboard widgets and `registry.changed` / `import.done` SSE propagation.
+- Frontend Registry & Import screens (`PeopleListPage`, `PersonDrawer`, `PersonProfilePage`, `DuplicatesPage`, `ImportWizardPage`).
+- M-3 tests: duplicate scoring unit tests, masking/status/merge tests, 10,000-row CSV import idempotency (`test_m3_registry_and_import.py`), and frontend Registry/Import tests (`m3.registry.test.tsx`).
+
 ### Added – M-2 Dynamic configuration and shell
 - Idempotent reference configuration seeding (`core/seed.py`) run on startup for `system_settings`, `option_lists`, `extraction_rules`, `role_permissions`, and `dashboard_layouts`.
 - Redis-cached runtime stores (`core/settings_store.py`, `core/option_store.py`) with cache invalidation.

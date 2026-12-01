@@ -40,10 +40,10 @@ Track milestone checklists here. Tick every box before starting the next milesto
 
 ## M-3  Registry and import wizard  *(est. 6 days)*
 
-- [ ] Backend: persons, identifiers, search, duplicate scoring, merge, masking, import jobs
-- [ ] Frontend: People list, add/edit drawer, profile, duplicate review, import wizard
-- [ ] Tests: import idempotency, duplicate scoring, merge, status guard, masking
-- [ ] **Pass condition**: 10,000-row CSV imports; search finds by phone; duplicates reach review queue
+- [x] Backend: persons, identifiers, search, duplicate scoring, merge, masking, import jobs
+- [x] Frontend: People list, add/edit drawer, profile, duplicate review, import wizard
+- [x] Tests: import idempotency, duplicate scoring, merge, status guard, masking
+- [x] **Pass condition**: 10,000-row CSV imports; search finds by phone; duplicates reach review queue
 
 ---
 

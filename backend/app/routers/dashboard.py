@@ -67,6 +67,12 @@ def get_widget_data(
     if widget_key == "onboarding_checklist":
         org_count = db.execute(text("SELECT COUNT(*) FROM org_units")).scalar() or 0
         user_count = db.execute(text("SELECT COUNT(*) FROM users")).scalar() or 0
+        person_count = (
+            db.execute(
+                text("SELECT COUNT(*) FROM persons WHERE NOT is_deleted AND merged_into_id IS NULL")
+            ).scalar()
+            or 0
+        )
         return {
             "state": "ok",
             "data": {
@@ -74,9 +80,55 @@ def get_widget_data(
                     {"key": "org_units", "done": org_count > 0},
                     {"key": "users", "done": user_count > 1},
                     {"key": "settings", "done": True},
-                    {"key": "import", "done": False},
+                    {"key": "import", "done": person_count > 0},
                 ]
             },
+            "generated_at": now_iso,
+        }
+
+    if widget_key == "kpi_registry":
+        total_people = (
+            db.execute(
+                text("SELECT COUNT(*) FROM persons WHERE NOT is_deleted AND merged_into_id IS NULL")
+            ).scalar()
+            or 0
+        )
+        total_idents = (
+            db.execute(text("SELECT COUNT(*) FROM identifiers WHERE is_active = true")).scalar()
+            or 0
+        )
+        if total_people == 0:
+            return {"state": "empty", "data": {}, "generated_at": now_iso}
+        status_rows = db.execute(
+            text(
+                "SELECT status, COUNT(*) FROM persons WHERE NOT is_deleted AND merged_into_id IS NULL GROUP BY status"
+            )
+        ).fetchall()
+        return {
+            "state": "ok",
+            "data": {
+                "total": total_people,
+                "identifiers": total_idents,
+                "by_status": {str(r[0]): int(r[1]) for r in status_rows},
+            },
+            "generated_at": now_iso,
+        }
+
+    if widget_key == "import_jobs":
+        rows = (
+            db.execute(
+                text(
+                    "SELECT id, record_type, filename, status, ok_rows, error_rows FROM import_jobs ORDER BY created_at DESC LIMIT 5"
+                )
+            )
+            .mappings()
+            .fetchall()
+        )
+        if not rows:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        return {
+            "state": "ok",
+            "data": {"items": [dict(r) | {"id": str(r["id"])} for r in rows]},
             "generated_at": now_iso,
         }
 

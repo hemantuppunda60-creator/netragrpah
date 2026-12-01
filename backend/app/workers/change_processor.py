@@ -44,6 +44,15 @@ def dispatch_event(kind: str, case_id: str | None, payload: dict[str, Any]) -> N
         publish_live("audit.created", payload, target_role="administrator")
         return
 
+    if kind in ("person.created", "person.updated", "person.status_changed", "person.merged"):
+        publish_live("registry.changed", payload)
+        return
+
+    if kind == "import.finished":
+        publish_live("registry.changed", payload)
+        publish_live("import.done", payload)
+        return
+
     # Later milestones (M-3+) will dispatch Celery tasks here for
     # evidence.*, person.*, case.*, import.finished, graph.loaded.
     logger.debug("change_event_handled", kind=kind, case_id=case_id)
