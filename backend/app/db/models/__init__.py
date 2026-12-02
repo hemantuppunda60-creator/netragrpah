@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.db.models.alerts import AccessRequest, CrossAlert, Notification  # noqa: F401
 from app.db.models.analysis import AnalysisFlag, AnalysisRun, LinkPrediction  # noqa: F401
 from app.db.models.audit import AuditLog, ChangeEvent  # noqa: F401
 from app.db.models.cases import (  # noqa: F401

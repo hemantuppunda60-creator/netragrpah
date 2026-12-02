@@ -652,3 +652,151 @@ def list_similar_cases(
 ) -> list[dict[str, Any]]:
     case = _resolve_case_for_graph(db, case_id, current_user)
     return find_similar_cases(db, case, current_user)
+
+
+@router.get("/graph/timeline", dependencies=[require_permission(GRAPH_VIEW)])
+def get_case_graph_timeline(
+    case_id: str,
+    current_user: CurrentUser,
+    db: DbDep,
+    bucket: str | None = Query(None, pattern="^(day|week|month)$"),
+) -> dict[str, Any]:
+    """Return min/max timestamps, histogram buckets, and dated events for Timeline tab (§9.8, §11.12)."""
+    from collections import defaultdict
+    from datetime import UTC, datetime, timedelta
+
+    from app.db.models.cases import CallRecord, Evidence, LocationEvent, Transaction
+
+    case = _resolve_case_for_graph(db, case_id, current_user)
+    events: list[dict[str, Any]] = []
+
+    calls = db.query(CallRecord).filter(CallRecord.case_id == case.id).all()
+    for c in calls:
+        events.append(
+            {
+                "id": str(c.id),
+                "lane": "calls",
+                "ts": c.started_at,
+                "label": f"{c.caller_phone} -> {c.receiver_phone} ({c.duration_seconds or 0}s)",
+                "evidence_id": str(c.evidence_id) if c.evidence_id else None,
+            }
+        )
+
+    txns = db.query(Transaction).filter(Transaction.case_id == case.id).all()
+    for t in txns:
+        events.append(
+            {
+                "id": str(t.id),
+                "lane": "money",
+                "ts": t.txn_time,
+                "label": f"{t.from_account or '?'} -> {t.to_account or '?'} ({float(t.amount):,.0f})",
+                "evidence_id": str(t.evidence_id) if t.evidence_id else None,
+            }
+        )
+
+    locs = db.query(LocationEvent).filter(LocationEvent.case_id == case.id).all()
+    for loc in locs:
+        events.append(
+            {
+                "id": str(loc.id),
+                "lane": "locations",
+                "ts": loc.occurred_at,
+                "label": loc.label or loc.kind,
+                "evidence_id": str(loc.evidence_id) if loc.evidence_id else None,
+            }
+        )
+
+    evs = (
+        db.query(Evidence).filter(Evidence.case_id == case.id, Evidence.is_deleted.is_(False)).all()
+    )
+    for ev in evs:
+        events.append(
+            {
+                "id": str(ev.id),
+                "lane": "documents",
+                "ts": ev.uploaded_at,
+                "label": ev.title or ev.original_filename,
+                "evidence_id": str(ev.id),
+            }
+        )
+
+    # Also include LINK.ts from Neo4j if not already covered
+    driver = get_neo4j_driver()
+    extra_ts: list[datetime] = []
+    with driver.session() as session:
+        link_rows = session.run(
+            "MATCH ()-[r:LINK {case_id: $cid}]->() WHERE r.ts IS NOT NULL RETURN r.ts AS ts LIMIT 500",
+            cid=str(case.id),
+        ).data()
+        for lr in link_rows:
+            raw_ts = lr.get("ts")
+            if raw_ts is None:
+                continue
+            try:
+                dt = (
+                    raw_ts.to_native()
+                    if hasattr(raw_ts, "to_native")
+                    else datetime.fromisoformat(str(raw_ts))
+                )
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
+                extra_ts.append(dt)
+            except Exception:
+                pass
+
+    all_ts = [e["ts"] for e in events if e["ts"] is not None] + extra_ts
+    if not all_ts:
+        return {"min": None, "max": None, "bucket": bucket or "day", "buckets": [], "events": []}
+
+    min_ts = min(all_ts)
+    max_ts = max(all_ts)
+    span_days = (max_ts - min_ts).total_seconds() / 86400.0
+    chosen_bucket = bucket or (
+        "day" if span_days <= 45 else "week" if span_days <= 240 else "month"
+    )
+
+    def _bucket_start(dt: datetime) -> datetime:
+        d = dt.astimezone(UTC)
+        if chosen_bucket == "day":
+            return d.replace(hour=0, minute=0, second=0, microsecond=0)
+        if chosen_bucket == "week":
+            monday = d - timedelta(days=d.weekday())
+            return monday.replace(hour=0, minute=0, second=0, microsecond=0)
+        return d.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    counts: dict[datetime, dict[str, int]] = defaultdict(
+        lambda: {"count_calls": 0, "count_txns": 0, "count_other": 0}
+    )
+    for ev_item in events:
+        if ev_item["ts"] is None:
+            continue
+        b = _bucket_start(ev_item["ts"])
+        if ev_item["lane"] == "calls":
+            counts[b]["count_calls"] += 1
+        elif ev_item["lane"] == "money":
+            counts[b]["count_txns"] += 1
+        else:
+            counts[b]["count_other"] += 1
+
+    buckets_out = [{"start": b.isoformat(), **counts[b]} for b in sorted(counts.keys())]
+    events_sorted = sorted(
+        [
+            {
+                "id": e["id"],
+                "lane": e["lane"],
+                "ts": e["ts"].isoformat(),
+                "label": e["label"],
+                "evidence_id": e["evidence_id"],
+            }
+            for e in events
+            if e["ts"] is not None
+        ],
+        key=lambda x: x["ts"],
+    )
+    return {
+        "min": min_ts.isoformat(),
+        "max": max_ts.isoformat(),
+        "bucket": chosen_bucket,
+        "buckets": buckets_out,
+        "events": events_sorted[:300],
+    }

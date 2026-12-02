@@ -471,6 +471,12 @@ def run_analyse_case(
     )
 
     try:
+        from app.pipeline.analytics.cross_case import detect_cross_case_matches
+        from app.pipeline.analytics.finance import detect_finance_patterns
+
+        fin_stats = detect_finance_patterns(db, cid, run_id=run.id)
+        cross_stats = detect_cross_case_matches(db, cid)
+
         sub = load_analysis_subgraph(db, case_id)
         G = sub["G"]
         node_meta = sub["node_meta"]
@@ -485,10 +491,16 @@ def run_analyse_case(
             run.stats = {
                 "nodes": G.number_of_nodes(),
                 "edges": G.number_of_edges(),
+                "flags_added": fin_stats["flags_added"],
+                "alerts_created": cross_stats["alerts_created"],
                 "mode": mode,
                 "message": sub["message"],
             }
-            run.diff = {"new_nodes": G.number_of_nodes(), "new_links": G.number_of_edges()}
+            run.diff = {
+                "new_nodes": G.number_of_nodes(),
+                "new_links": G.number_of_edges(),
+                "flags_added": fin_stats["flags_added"],
+            }
             db.commit()
             publish_live(
                 "analysis.done",
@@ -713,14 +725,15 @@ def run_analyse_case(
             "edges": G.number_of_edges(),
             "communities": len(comm_out["groups"]),
             "predictions": len(pending_preds),
-            "flags_added": flags_added,
+            "flags_added": flags_added + fin_stats["flags_added"],
+            "alerts_created": cross_stats["alerts_created"],
             "mode": mode,
         }
         run.diff = {
             "new_nodes": G.number_of_nodes(),
             "new_links": G.number_of_edges(),
             "communities": len(comm_out["groups"]),
-            "flags_added": flags_added,
+            "flags_added": flags_added + fin_stats["flags_added"],
         }
         db.commit()
 
@@ -782,3 +795,51 @@ def analyse_case(
         if lock is not None:
             with contextlib.suppress(Exception):
                 lock.release()
+
+
+def run_expire_access_requests(db: Session) -> int:
+    """Expire approved access_requests past expires_at and write audit entries (§8.5)."""
+    from app.core.audit import write_audit
+    from app.db.models.alerts import AccessRequest
+
+    now = _utc_now()
+    rows = (
+        db.query(AccessRequest)
+        .filter(
+            AccessRequest.state == "approved",
+            AccessRequest.expires_at.isnot(None),
+            AccessRequest.expires_at <= now,
+        )
+        .all()
+    )
+    count = 0
+    for req in rows:
+        req.state = "expired"
+        write_audit(
+            db,
+            action="access.expire",
+            object_type="access_request",
+            object_id=str(req.id),
+            details={"case_id": str(req.case_id), "requester_id": str(req.requester_id)},
+        )
+        write_change_event(
+            db,
+            kind="access.changed",
+            case_id=req.case_id,
+            entity_ref=str(req.id),
+            payload={"request_id": str(req.id), "state": "expired"},
+        )
+        count += 1
+    if count:
+        db.commit()
+    return count
+
+
+@celery_app.task(name="app.pipeline.tasks.expire_access_requests", queue="default")
+def expire_access_requests() -> dict[str, int]:
+    """Scheduled task to expire time-limited access grants (§8.5)."""
+    db = SessionLocal()
+    try:
+        return {"expired": run_expire_access_requests(db)}
+    finally:
+        db.close()

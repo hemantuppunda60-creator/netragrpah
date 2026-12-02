@@ -100,15 +100,40 @@ def _get_bool_setting(db: Session, key: str, default: bool = True) -> bool:
 
 
 def _has_active_grant(db: Session, user_id: uuid.UUID, case_id: uuid.UUID) -> bool:
-    """Check approved, non-expired, non-revoked access_grants if table exists (M-7)."""
-    exists_tbl = db.execute(text("SELECT to_regclass('public.access_grants')")).scalar_one_or_none()
+    """Check approved, non-expired access_requests and expire past-due grants (spec §8.5)."""
+    exists_tbl = db.execute(
+        text("SELECT to_regclass('public.access_requests')")
+    ).scalar_one_or_none()
     if not exists_tbl:
         return False
+
+    # Boundary check: mark any past-due approved grant for this (user, case) as expired
+    expired_rows = db.execute(
+        text(
+            "UPDATE access_requests SET state = 'expired' "
+            "WHERE requester_id = :uid AND case_id = :cid "
+            "AND state = 'approved' AND expires_at IS NOT NULL AND expires_at <= now() "
+            "RETURNING id"
+        ),
+        {"uid": str(user_id), "cid": str(case_id)},
+    ).fetchall()
+    if expired_rows:
+        from app.core.audit import write_audit
+
+        for (req_id,) in expired_rows:
+            write_audit(
+                db,
+                action="access.expire",
+                object_type="access_request",
+                object_id=str(req_id),
+                details={"case_id": str(case_id), "requester_id": str(user_id)},
+            )
+        db.commit()
+
     row = db.execute(
         text(
-            "SELECT 1 FROM access_grants WHERE requester_id = :uid AND case_id = :cid "
-            "AND status = 'approved' AND revoked_at IS NULL "
-            "AND (expires_at IS NULL OR expires_at > now()) LIMIT 1"
+            "SELECT 1 FROM access_requests WHERE requester_id = :uid AND case_id = :cid "
+            "AND state = 'approved' AND (expires_at IS NULL OR expires_at > now()) LIMIT 1"
         ),
         {"uid": str(user_id), "cid": str(case_id)},
     ).first()

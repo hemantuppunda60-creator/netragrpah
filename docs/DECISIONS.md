@@ -78,3 +78,12 @@ Format: `[M-n] date – decision – reason`.
 | --- | --- | --- |
 | 2026-12-02 | Use `python-louvain` (`community_louvain.best_partition(..., random_state=42)`) with Jaccard `>= 0.5` ID matching against the prior run's `INCLUDES.community` map | Guarantees deterministic, stable community IDs across re-runs per §11.4 |
 | 2026-12-02 | Store `PREDICTED` edges in Neo4j alongside `link_predictions` PostgreSQL rows and mark all predicted edges `verified=False` | Ensures predicted links are always visually distinct (`"Predicted, unverified"`) and can be accepted/rejected transactionally per §11.6 |
+
+---
+
+## M-7 Decisions
+
+| Date | Decision | Reason / Spec reference |
+| --- | --- | --- |
+| 2026-12-02 | Enforce access-grant expiry both on-read in `_has_active_grant` (`scoping.py`) and via hourly Celery Beat `expire_access_requests` task | Guarantees exact boundary expiry (`expires_at <= now()`) immediately on access and in background cleanup per §8.5 |
+| 2026-12-02 | Run `detect_finance_patterns` and `detect_cross_case_matches` in `run_analyse_case` before the `enough_data` graph threshold check | Ensures small cases (e.g., 2-account transaction files or 1 shared phone) still produce financial flags and cross-branch alerts |

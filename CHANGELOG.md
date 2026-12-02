@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added – M-7 Finance, timeline, cross-case, alerts, access
+- Alembic migration `0005_alerts_access_notifications` and ORM models (`CrossAlert`, `AccessRequest`, `Notification`).
+- Financial pattern detectors (`app/pipeline/analytics/finance.py`) for `structuring`, `pass_through`, `fan_in`, `fan_out`, and `loop` using `finance.*` settings and SHA-1 fingerprints.
+- Cross-case matching (`app/pipeline/analytics/cross_case.py`) creating bidirectional limited `cross_alerts` and `cross_alert` notifications without leaking restricted case details.
+- Boundary-checked time-limited access grants (`core/scoping.py`) and scheduled `expire_access_requests` Celery Beat task.
+- API endpoints: `GET /api/cases/{id}/graph/timeline`, `/finance/summary|transactions|trail`, `/api/alerts` + `/seen|/dismiss`, `/api/access-requests` + `/approve|/deny|/revoke`, and `/api/notifications` + `/read|/read-all`.
+- Frontend `TimelineTab`, `FinanceTab`, `AccessTab`, `AlertsPage`, `AccessRequestsPage`, and live `NotificationBell`.
+- M-7 tests (`test_m7_finance_alerts_access.py`, `m7.finance_alerts.test.tsx`) covering J5, J6, limited-info checks, boundary expiry, and revoke.
+
 ### Added – M-6 Analysis algorithms and graph UI
 - Analysis pipeline (`app/pipeline/analytics/`): `subgraph.py` (case-scoped NetworkX projection with 20,000-node guard), `centrality.py` (weighted PageRank, weighted betweenness with `k=200` approximation > 2,000 nodes, degree), `communities.py` (Louvain `seed=42`, Jaccard `>= 0.5` stable ID matching, `new_community` & `bridge` flags), `ranking.py` (normalised attention score with plain-language reasons), `link_prediction.py` (Adamic-Adar + Jaccard for eligible pairs), and `similar.py` (case similarity with 10-min Redis caching).
 - `run_analyse_case` task updates Neo4j `INCLUDES` & `PREDICTED` edges, upserts `AnalysisFlag` & `LinkPrediction`, computes run `diff`, increments `graph_version`, and emits `analysis.done`.

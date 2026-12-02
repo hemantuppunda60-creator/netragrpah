@@ -17,6 +17,8 @@ import { DuplicatesPage } from './features/registry/DuplicatesPage'
 import { CasesListPage } from './features/cases/CasesListPage'
 import { CreateCasePage } from './features/cases/CreateCasePage'
 import { CaseWorkspacePage } from './features/cases/CaseWorkspacePage'
+import { AlertsPage } from './features/alerts/AlertsPage'
+import { AccessRequestsPage } from './features/alerts/AccessRequestsPage'
 import { ImportWizardPage } from './features/imports/ImportWizardPage'
 import { ForbiddenPage } from './pages/Forbidden'
 import { NotFoundPage } from './pages/NotFound'
@@ -99,6 +101,22 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="case.read">
               <CaseWorkspacePage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/alerts"
+          element={
+            <RequirePermission permission="alerts.view">
+              <AlertsPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/access-requests"
+          element={
+            <RequirePermission permission={['access.request', 'access.approve']}>
+              <AccessRequestsPage />
             </RequirePermission>
           }
         />

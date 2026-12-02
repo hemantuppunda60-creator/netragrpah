@@ -25,6 +25,9 @@ import { KeyValueList } from '../../components/common/KeyValueList'
 import { StatCard } from '../../components/common/StatCard'
 import { GraphTab } from './GraphTab'
 import { InsightsTab } from './InsightsTab'
+import { TimelineTab } from './TimelineTab'
+import { FinanceTab } from './FinanceTab'
+import { AccessTab } from './AccessTab'
 
 interface CaseDetail {
   id: string
@@ -432,8 +435,8 @@ export function CaseWorkspacePage() {
           </div>
         </div>
 
-        <div className="mt-3 flex gap-4 border-t border-border pt-2.5 text-sm">
-          {(['overview', 'evidence', 'graph', 'insights'] as const).map((t) => (
+        <div className="mt-3 flex flex-wrap gap-4 border-t border-border pt-2.5 text-sm">
+          {(['overview', 'evidence', 'graph', 'timeline', 'finance', 'insights', 'access'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -534,8 +537,15 @@ export function CaseWorkspacePage() {
       )}
 
       {activeTab === 'graph' && <GraphTab caseId={c.id} />}
+      {activeTab === 'timeline' && <TimelineTab caseId={c.id} />}
+      {activeTab === 'finance' && (
+        <FinanceTab caseId={c.id} onOpenInGraph={() => setTab('graph')} />
+      )}
       {activeTab === 'insights' && (
         <InsightsTab caseId={c.id} onShowInGraph={() => setTab('graph')} />
+      )}
+      {activeTab === 'access' && (
+        <AccessTab caseId={c.id} sharingLevel={c.sharing_level} canEdit={c.can_edit} />
       )}
 
       {activeTab === 'evidence' && (

@@ -76,10 +76,10 @@ Track milestone checklists here. Tick every box before starting the next milesto
 
 ## M-7  Finance, timeline, cross-case, alerts, access  *(est. 6 days)*
 
-- [ ] Backend: finance detectors, flows, timeline, cross-case matching, cross_alerts, access requests
-- [ ] Frontend: Finance + Timeline tabs, Alerts page, Access requests, notification bell
-- [ ] Tests: J5, J6, expiry at boundary, limited-info check
-- [ ] **Pass condition**: structuring flagged; shared phone produces alerts without leaking details
+- [x] Backend: finance detectors, flows, timeline, cross-case matching, cross_alerts, access requests
+- [x] Frontend: Finance + Timeline tabs, Alerts page, Access requests, notification bell
+- [x] Tests: J5, J6, expiry at boundary, limited-info check
+- [x] **Pass condition**: structuring flagged; shared phone produces alerts without leaking details
 
 ---
 

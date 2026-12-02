@@ -30,4 +30,10 @@ celery_app.conf.update(
         "analytics": {},
     },
     task_default_queue="default",
+    beat_schedule={
+        "expire-access-requests-hourly": {
+            "task": "app.pipeline.tasks.expire_access_requests",
+            "schedule": 3600.0,
+        },
+    },
 )
