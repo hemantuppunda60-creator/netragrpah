@@ -67,10 +67,10 @@ Track milestone checklists here. Tick every box before starting the next milesto
 
 ## M-6  Analysis algorithms and graph UI  *(est. 7 days)*
 
-- [ ] Backend: centralities, communities, attention ranking, link prediction, similar cases
-- [ ] Frontend: colour by community, size by attention, Insights tab, Predicted links review, path-finding
-- [ ] Tests: algorithm unit tests, community stability, stale marking
-- [ ] **Pass condition**: results match factory outputs; changing weight changes ranking; predicted links visibly different
+- [x] Backend: centralities, communities, attention ranking, link prediction, similar cases
+- [x] Frontend: colour by community, size by attention, Insights tab, Predicted links review, path-finding
+- [x] Tests: algorithm unit tests, community stability, stale marking
+- [x] **Pass condition**: results match factory outputs; changing weight changes ranking; predicted links visibly different
 
 ---
 

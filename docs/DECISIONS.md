@@ -69,3 +69,12 @@ Format: `[M-n] date – decision – reason`.
 | --- | --- | --- |
 | 2026-12-01 | Load `spacy.load("en_core_web_sm")` with fallback to `spacy.blank("en")` + sentencizer + title-case/role-cue NER | Ensures entity extraction and sentence splitting work reliably in offline/slim builds where `en_core_web_sm` is not pre-downloaded |
 | 2026-12-01 | Add `diff` JSONB column to `analysis_runs` in `0004_analysis_runs_and_graph` | Required by §14.6 Overview "What changed" panel and incremental live graph updates |
+
+---
+
+## M-6 Decisions
+
+| Date | Decision | Reason / Spec reference |
+| --- | --- | --- |
+| 2026-12-02 | Use `python-louvain` (`community_louvain.best_partition(..., random_state=42)`) with Jaccard `>= 0.5` ID matching against the prior run's `INCLUDES.community` map | Guarantees deterministic, stable community IDs across re-runs per §11.4 |
+| 2026-12-02 | Store `PREDICTED` edges in Neo4j alongside `link_predictions` PostgreSQL rows and mark all predicted edges `verified=False` | Ensures predicted links are always visually distinct (`"Predicted, unverified"`) and can be accepted/rejected transactionally per §11.6 |

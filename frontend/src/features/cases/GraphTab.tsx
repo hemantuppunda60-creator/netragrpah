@@ -106,10 +106,23 @@ export function GraphTab({ caseId }: { caseId: string }) {
   const [selectedEdge, setSelectedEdge] = React.useState<GraphEdge | null>(null)
   const [showLegend, setShowLegend] = React.useState(false)
   const [hiddenTypes, setHiddenTypes] = React.useState<Set<string>>(new Set())
+  const [showPredicted, setShowPredicted] = React.useState(false)
+  const [focusDepth, setFocusDepth] = React.useState<number | null>(null)
+  const [pathTarget, setPathTarget] = React.useState<string>('')
+  const [pathSummary, setPathSummary] = React.useState<string | null>(null)
 
   const graphQuery = useQuery({
-    queryKey: ['graph', caseId, minStrength],
-    queryFn: () => api.get<GraphResponse>(`/cases/${caseId}/graph?min_weight=${minStrength}`),
+    queryKey: ['graph', caseId, minStrength, showPredicted, focusDepth, selectedKey],
+    queryFn: () => {
+      const params = new URLSearchParams()
+      params.set('min_weight', String(minStrength))
+      params.set('verified', showPredicted ? 'all' : 'verified')
+      if (focusDepth && selectedKey) {
+        params.set('focus', selectedKey)
+        params.set('depth', String(focusDepth))
+      }
+      return api.get<GraphResponse>(`/cases/${caseId}/graph?${params.toString()}`)
+    },
     enabled: Boolean(caseId),
   })
 
@@ -356,6 +369,66 @@ export function GraphTab({ caseId }: { caseId: string }) {
           <span className="font-mono">{minStrength}</span>
         </label>
 
+        <button
+          type="button"
+          onClick={() => setShowPredicted(!showPredicted)}
+          className={`h-8 rounded border px-2.5 text-xs font-medium ${
+            showPredicted
+              ? 'border-accent bg-accent-soft text-accent'
+              : 'border-border bg-bg text-text-2'
+          }`}
+        >
+          Predicted
+        </button>
+
+        {selectedKey && (
+          <div className="flex items-center gap-1">
+            <select
+              aria-label="Focus depth"
+              value={focusDepth ?? ''}
+              onChange={(e) => setFocusDepth(e.target.value ? Number(e.target.value) : null)}
+              className="h-8 rounded border border-border bg-bg px-2 text-xs text-text"
+            >
+              <option value="">Focus: Off</option>
+              <option value="1">Depth 1</option>
+              <option value="2">Depth 2</option>
+              <option value="3">Depth 3</option>
+            </select>
+            <select
+              aria-label="Path to node"
+              value={pathTarget}
+              onChange={async (e) => {
+                const dst = e.target.value
+                setPathTarget(dst)
+                if (!dst || !selectedKey) {
+                  setPathSummary(null)
+                  return
+                }
+                const res = await api.get<{
+                  path: { nodes: Array<{ key: string; name: string }> } | null
+                }>(
+                  `/cases/${caseId}/graph/path?from=${encodeURIComponent(selectedKey)}&to=${encodeURIComponent(dst)}`,
+                )
+                setPathSummary(
+                  res.path
+                    ? `Path: ${res.path.nodes.map((n) => n.name || n.key).join(' → ')}`
+                    : 'No path within 6 hops',
+                )
+              }}
+              className="h-8 max-w-[140px] rounded border border-border bg-bg px-2 text-xs text-text"
+            >
+              <option value="">Path to…</option>
+              {nodes
+                .filter((n) => n.key !== selectedKey)
+                .map((n) => (
+                  <option key={n.key} value={n.key}>
+                    {n.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
+
         <div className="ml-auto flex items-center gap-1">
           <Button
             size="sm"
@@ -411,6 +484,11 @@ export function GraphTab({ caseId }: { caseId: string }) {
       </div>
 
       {/* Node type filter chips */}
+      {pathSummary && (
+        <div className="rounded border border-accent/30 bg-accent-soft px-3 py-1.5 text-xs text-text">
+          {pathSummary}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         {allTypes.map((t) => {
           const active = !hiddenTypes.has(t)

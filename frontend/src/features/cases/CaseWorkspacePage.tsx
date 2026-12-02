@@ -24,6 +24,7 @@ import { FileDropzone } from '../../components/common/FileDropzone'
 import { KeyValueList } from '../../components/common/KeyValueList'
 import { StatCard } from '../../components/common/StatCard'
 import { GraphTab } from './GraphTab'
+import { InsightsTab } from './InsightsTab'
 
 interface CaseDetail {
   id: string
@@ -232,6 +233,26 @@ export function CaseWorkspacePage() {
     },
   })
 
+  const analysisStatusQuery = useQuery({
+    queryKey: ['case', caseId, 'analysis-status'],
+    queryFn: () =>
+      api.get<{
+        analysis_state: string
+        last_run: {
+          id: string
+          trigger: string
+          finished_at: string | null
+          diff: {
+            new_nodes?: number
+            new_links?: number
+            communities?: number
+            flags_added?: number
+          }
+        } | null
+      }>(`/cases/${caseId}/analysis/status`),
+    enabled: Boolean(caseId),
+  })
+
   const statusMut = useMutation({
     mutationFn: (newStatus: string) =>
       api.post<CaseDetail>(`/cases/${caseId}/status`, { status: newStatus }),
@@ -412,7 +433,7 @@ export function CaseWorkspacePage() {
         </div>
 
         <div className="mt-3 flex gap-4 border-t border-border pt-2.5 text-sm">
-          {(['overview', 'evidence', 'graph'] as const).map((t) => (
+          {(['overview', 'evidence', 'graph', 'insights'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -439,6 +460,19 @@ export function CaseWorkspacePage() {
               <StatCard title="Flags" value={c.counts.flags} />
               <StatCard title="Predictions" value={c.counts.predictions} />
             </div>
+
+            {analysisStatusQuery.data?.last_run && (
+              <Card className="p-4 space-y-1.5">
+                <h2 className="text-sm font-semibold text-text">What changed</h2>
+                <p className="text-xs text-text-2">
+                  Last run ({analysisStatusQuery.data.last_run.trigger}):{' '}
+                  {analysisStatusQuery.data.last_run.diff.new_nodes ?? 0} nodes,{' '}
+                  {analysisStatusQuery.data.last_run.diff.new_links ?? 0} links,{' '}
+                  {analysisStatusQuery.data.last_run.diff.communities ?? 0} communities,{' '}
+                  {analysisStatusQuery.data.last_run.diff.flags_added ?? 0} new flags.
+                </p>
+              </Card>
+            )}
 
             <Card className="p-4 space-y-3">
               <h2 className="text-sm font-semibold text-text">Case notes</h2>
@@ -500,6 +534,9 @@ export function CaseWorkspacePage() {
       )}
 
       {activeTab === 'graph' && <GraphTab caseId={c.id} />}
+      {activeTab === 'insights' && (
+        <InsightsTab caseId={c.id} onShowInGraph={() => setTab('graph')} />
+      )}
 
       {activeTab === 'evidence' && (
         <div className="space-y-4">

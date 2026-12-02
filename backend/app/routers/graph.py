@@ -10,19 +10,27 @@ from fastapi import APIRouter, Query
 
 from app.core.audit import write_audit
 from app.core.errors import AppError
-from app.core.permissions import ANALYSIS_RUN, CASE_READ, GRAPH_VIEW
+from app.core.permissions import (
+    ANALYSIS_RUN,
+    ANALYSIS_VIEW_ADVANCED,
+    CASE_READ,
+    FLAGS_REVIEW,
+    GRAPH_VIEW,
+    SIMILAR_VIEW,
+)
 from app.core.scoping import (
     apply_person_masking,
     can_view_case,
     can_view_sensitive_person,
 )
 from app.core.settings_store import get_setting
-from app.db.models.analysis import AnalysisRun
+from app.db.models.analysis import AnalysisFlag, AnalysisRun, LinkPrediction
 from app.db.models.cases import Case, Evidence
 from app.db.models.registry import Identifier, Person
 from app.db.mongo import get_mongo_db
 from app.deps import CurrentUser, DbDep, require_permission
 from app.neo.client import get_neo4j_driver
+from app.pipeline.analytics.similar import find_similar_cases
 
 router = APIRouter(prefix="/cases/{case_id}", tags=["graph"])
 
@@ -55,7 +63,10 @@ def _node_dict(e_node: Any, inc_rel: Any) -> dict[str, Any]:
         "resolved": bool(props.get("resolved", True)),
         "person_id": props.get("person_id"),
         "status": props.get("status"),
+        "pagerank": float(inc.get("pagerank", 0.0) or 0.0),
+        "betweenness": float(inc.get("betweenness", 0.0) or 0.0),
         "attention": float(inc.get("attention", 0.0) or 0.0),
+        "attention_reasons": list(inc.get("attention_reasons") or []),
         "community": int(inc.get("community", -1) if inc.get("community") is not None else -1),
         "degree": int(inc.get("degree", 0) or 0),
         "mentions": int(inc.get("mentions", 0) or 0),
@@ -176,6 +187,21 @@ def get_case_graph(
             )
             for rec in l_res:
                 edges.append(_edge_dict(rec["src"], rec["dst"], rec["l"], predicted=False))
+        if node_keys and verified in ("all", "predicted"):
+            p_res = session.run(
+                """
+                MATCH (a)-[p:PREDICTED {case_id: $cid}]->(b)
+                WHERE a.key IN $keys AND b.key IN $keys
+                RETURN a.key AS src, b.key AS dst, p
+                """,
+                cid=cid,
+                keys=node_keys,
+            )
+            for rec in p_res:
+                ed = _edge_dict(rec["src"], rec["dst"], rec["p"], predicted=True)
+                ed["id"] = dict(rec["p"]).get("prediction_id") or ed["id"]
+                ed["score"] = float(dict(rec["p"]).get("score") or 0.0)
+                edges.append(ed)
 
     return {
         "nodes": list(nodes_map.values()),
@@ -460,3 +486,169 @@ def get_analysis_status(
             else None
         ),
     }
+
+
+@router.get("/communities", dependencies=[require_permission(ANALYSIS_VIEW_ADVANCED)])
+def list_case_communities(
+    case_id: str,
+    current_user: CurrentUser,
+    db: DbDep,
+) -> list[dict[str, Any]]:
+    case = _resolve_case_for_graph(db, case_id, current_user)
+    cid = str(case.id)
+    driver = get_neo4j_driver()
+    groups: dict[int, list[dict[str, Any]]] = {}
+    with driver.session() as session:
+        res = session.run(
+            """
+            MATCH (c:Case {case_id: $cid})-[i:INCLUDES]->(e)
+            WHERE coalesce(i.community, -1) >= 0
+            RETURN e, i
+            ORDER BY coalesce(i.attention, 0) DESC
+            """,
+            cid=cid,
+        )
+        for rec in res:
+            nd = _node_dict(rec["e"], rec["i"])
+            groups.setdefault(nd["community"], []).append(nd)
+
+    out = []
+    for comm_id, members in groups.items():
+        out.append(
+            {
+                "id": comm_id,
+                "size": len(members),
+                "color_index": comm_id % 10,
+                "top_members": members[:5],
+            }
+        )
+    out.sort(key=lambda x: -x["size"])
+    return out
+
+
+@router.get("/attention", dependencies=[require_permission(ANALYSIS_VIEW_ADVANCED)])
+def list_case_attention(
+    case_id: str,
+    current_user: CurrentUser,
+    db: DbDep,
+    top_n: int = Query(25, ge=1, le=200),
+) -> list[dict[str, Any]]:
+    case = _resolve_case_for_graph(db, case_id, current_user)
+    cid = str(case.id)
+    driver = get_neo4j_driver()
+    items: list[dict[str, Any]] = []
+    with driver.session() as session:
+        res = session.run(
+            """
+            MATCH (c:Case {case_id: $cid})-[i:INCLUDES]->(e)
+            WHERE labels(e)[0] IN ['Person', 'Phone', 'BankAccount', 'Vehicle', 'Email']
+            RETURN e, i
+            ORDER BY coalesce(i.attention, 0) DESC, coalesce(i.mentions, 0) DESC
+            LIMIT $lim
+            """,
+            cid=cid,
+            lim=top_n,
+        )
+        for idx, rec in enumerate(res, start=1):
+            nd = _node_dict(rec["e"], rec["i"])
+            items.append(
+                {
+                    "key": nd["key"],
+                    "type": nd["type"],
+                    "name": nd["name"],
+                    "attention": nd["attention"],
+                    "community": nd["community"],
+                    "rank": idx,
+                    "reasons": nd["attention_reasons"],
+                    "components": {
+                        "pagerank": nd["pagerank"],
+                        "betweenness": nd["betweenness"],
+                        "degree": nd["degree"],
+                    },
+                }
+            )
+    return items
+
+
+@router.get("/predictions", dependencies=[require_permission(ANALYSIS_VIEW_ADVANCED)])
+def list_case_predictions(
+    case_id: str,
+    current_user: CurrentUser,
+    db: DbDep,
+    state: str | None = Query(None),
+) -> list[dict[str, Any]]:
+    case = _resolve_case_for_graph(db, case_id, current_user)
+    q = db.query(LinkPrediction).filter(LinkPrediction.case_id == case.id)
+    if state:
+        q = q.filter(LinkPrediction.state == state)
+    rows = q.order_by(LinkPrediction.score.desc()).all()
+
+    # Fetch node names from Neo4j
+    keys = list({r.src_key for r in rows} | {r.dst_key for r in rows})
+    names: dict[str, dict[str, str]] = {}
+    if keys:
+        with get_neo4j_driver().session() as session:
+            nres = session.run(
+                "MATCH (n) WHERE n.key IN $keys RETURN n.key AS key, n.name AS name, labels(n)[0] AS type",
+                keys=keys,
+            )
+            for rec in nres:
+                names[rec["key"]] = {
+                    "key": rec["key"],
+                    "name": rec["name"] or rec["key"],
+                    "type": rec["type"],
+                }
+
+    return [
+        {
+            "id": str(r.id),
+            "src": names.get(r.src_key, {"key": r.src_key, "name": r.src_key, "type": "Entity"}),
+            "dst": names.get(r.dst_key, {"key": r.dst_key, "name": r.dst_key, "type": "Entity"}),
+            "score": float(r.score),
+            "method": r.method,
+            "explanation": r.explanation,
+            "state": r.state,
+            "label": "Predicted, unverified",
+        }
+        for r in rows
+    ]
+
+
+@router.get("/flags", dependencies=[require_permission(FLAGS_REVIEW)])
+def list_case_flags(
+    case_id: str,
+    current_user: CurrentUser,
+    db: DbDep,
+    kind: str | None = Query(None),
+    state: str | None = Query(None),
+) -> list[dict[str, Any]]:
+    case = _resolve_case_for_graph(db, case_id, current_user)
+    q = db.query(AnalysisFlag).filter(AnalysisFlag.case_id == case.id)
+    if kind:
+        q = q.filter(AnalysisFlag.kind == kind)
+    if state:
+        q = q.filter(AnalysisFlag.state == state)
+    rows = q.order_by(AnalysisFlag.created_at.desc()).all()
+    return [
+        {
+            "id": str(r.id),
+            "kind": r.kind,
+            "subject": {"key": r.subject_key, "label": r.subject_label or r.subject_key},
+            "score": float(r.score) if r.score is not None else None,
+            "reasons": r.reasons,
+            "data": r.data,
+            "state": r.state,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/similar", dependencies=[require_permission(SIMILAR_VIEW)])
+def list_similar_cases(
+    case_id: str,
+    current_user: CurrentUser,
+    db: DbDep,
+) -> list[dict[str, Any]]:
+    case = _resolve_case_for_graph(db, case_id, current_user)
+    return find_similar_cases(db, case, current_user)

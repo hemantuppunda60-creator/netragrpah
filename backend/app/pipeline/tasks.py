@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.core.events import publish_live, write_change_event
 from app.core.settings_store import get_setting
-from app.db.models.analysis import AnalysisRun
+from app.db.models.analysis import AnalysisFlag, AnalysisRun, LinkPrediction
 from app.db.models.cases import (
     CallRecord,
     Case,
@@ -438,11 +438,25 @@ def run_analyse_case(
     mode: str = "full",
     trigger: str = "evidence",
 ) -> dict[str, Any]:
-    """Execute §10.9 case analysis skeleton (graph version + run tracking + live events)."""
+    """Execute §10.9 & §11.1–11.6 case analysis, persisting Neo4j scores and Postgres runs/flags/predictions."""
+    from app.neo.client import get_neo4j_driver
+    from app.pipeline.analytics.centrality import compute_centralities
+    from app.pipeline.analytics.communities import detect_communities
+    from app.pipeline.analytics.link_prediction import predict_links
+    from app.pipeline.analytics.ranking import compute_attention_ranking
+    from app.pipeline.analytics.subgraph import load_analysis_subgraph
+
     cid = uuid.UUID(case_id)
     case = db.get(Case, cid)
     if case is None or case.is_deleted:
         return {"status": "missing"}
+
+    has_prev_run = (
+        db.query(AnalysisRun)
+        .filter(AnalysisRun.case_id == cid, AnalysisRun.state == "done")
+        .first()
+        is not None
+    )
 
     run = AnalysisRun(case_id=cid, trigger=trigger, state="running")
     db.add(run)
@@ -457,29 +471,257 @@ def run_analyse_case(
     )
 
     try:
-        from app.neo.client import get_neo4j_driver
+        sub = load_analysis_subgraph(db, case_id)
+        G = sub["G"]
+        node_meta = sub["node_meta"]
+        prev_communities = sub["prev_communities"]
 
+        if not sub["enough_data"]:
+            case.graph_version = int(case.graph_version or 0) + 1
+            case.analysis_state = "idle"
+            case.analysis_updated_at = _utc_now()
+            run.state = "done"
+            run.finished_at = _utc_now()
+            run.stats = {
+                "nodes": G.number_of_nodes(),
+                "edges": G.number_of_edges(),
+                "mode": mode,
+                "message": sub["message"],
+            }
+            run.diff = {"new_nodes": G.number_of_nodes(), "new_links": G.number_of_edges()}
+            db.commit()
+            publish_live(
+                "analysis.done",
+                {
+                    "case_id": case_id,
+                    "run_id": str(run.id),
+                    "graph_version": case.graph_version,
+                    "stats": run.stats,
+                },
+                case_id=case_id,
+            )
+            return {"status": "done", "run_id": str(run.id), "graph_version": case.graph_version}
+
+        centralities = compute_centralities(G)
+        bt_n_map = {k: v["bt_n"] for k, v in centralities.items()}
+
+        comm_res = float(get_setting("graph.community_resolution", default=1.0, db=db) or 1.0)
+        comm_out = detect_communities(
+            G,
+            resolution=comm_res,
+            prev_communities=prev_communities,
+            bt_n=bt_n_map,
+            has_prev_run=has_prev_run,
+        )
+        communities = comm_out["communities"]
+        comm_flags = comm_out["flags"]
+
+        # Upsert community & bridge flags
+        flags_added = 0
+        for fl in comm_flags:
+            existing_fl = (
+                db.query(AnalysisFlag)
+                .filter(
+                    AnalysisFlag.case_id == cid,
+                    AnalysisFlag.kind == fl["kind"],
+                    AnalysisFlag.fingerprint == fl["fingerprint"],
+                )
+                .first()
+            )
+            if existing_fl is None:
+                db.add(
+                    AnalysisFlag(
+                        case_id=cid,
+                        run_id=run.id,
+                        kind=fl["kind"],
+                        subject_key=fl["subject_key"],
+                        subject_label=fl["subject_label"],
+                        fingerprint=fl["fingerprint"],
+                        score=fl["score"],
+                        reasons=fl["reasons"],
+                        data=fl["data"],
+                    )
+                )
+                flags_added += 1
+            elif existing_fl.state == "open":
+                existing_fl.run_id = run.id
+                existing_fl.score = fl["score"]
+                existing_fl.reasons = fl["reasons"]
+                existing_fl.data = fl["data"]
+        db.flush()
+
+        # Other case counts from Neo4j & open flag counts from Postgres
         driver = get_neo4j_driver()
+        other_case_counts: dict[str, int] = {}
+        node_keys = list(node_meta.keys())
         with driver.session() as session:
-            rec = session.run(
+            oc_res = session.run(
                 """
-                MATCH (c:Case {case_id: $cid})-[:INCLUDES]->(e)
-                WITH count(DISTINCT e) AS node_count
-                OPTIONAL MATCH ()-[l:LINK {case_id: $cid}]->()
-                RETURN node_count, count(DISTINCT l) AS edge_count
+                MATCH (c:Case)-[:INCLUDES]->(e)
+                WHERE e.key IN $keys AND c.case_id <> $cid
+                RETURN e.key AS key, count(DISTINCT c) AS cnt
                 """,
+                keys=node_keys,
                 cid=case_id,
-            ).single()
-            node_count = int(rec["node_count"]) if rec else 0
-            edge_count = int(rec["edge_count"]) if rec else 0
+            )
+            for rec in oc_res:
+                other_case_counts[rec["key"]] = int(rec["cnt"])
+
+        open_flag_counts: dict[str, int] = {}
+        for fl_row in (
+            db.query(AnalysisFlag)
+            .filter(AnalysisFlag.case_id == cid, AnalysisFlag.state == "open")
+            .all()
+        ):
+            open_flag_counts[fl_row.subject_key] = open_flag_counts.get(fl_row.subject_key, 0) + 1
+
+        w_pr = float(get_setting("ranking.weight_pagerank", default=0.35, db=db) or 0.35)
+        w_bt = float(get_setting("ranking.weight_betweenness", default=0.30, db=db) or 0.30)
+        w_sh = float(get_setting("ranking.weight_shared_cases", default=0.20, db=db) or 0.20)
+        w_fl = float(get_setting("ranking.weight_flags", default=0.15, db=db) or 0.15)
+
+        ranked = compute_attention_ranking(
+            G,
+            node_meta=node_meta,
+            centralities=centralities,
+            communities=communities,
+            other_case_counts=other_case_counts,
+            open_flag_counts=open_flag_counts,
+            weights=(w_pr, w_bt, w_sh, w_fl),
+        )
+        attention_map = {r["key"]: r for r in ranked}
+
+        # Link prediction (full mode only)
+        pending_preds: list[dict[str, Any]] = []
+        if mode != "light":
+            rejected_rows = (
+                db.query(LinkPrediction)
+                .filter(
+                    LinkPrediction.case_id == cid,
+                    LinkPrediction.state.in_(("rejected", "accepted")),
+                )
+                .all()
+            )
+            rejected_pairs = {(r.src_key, r.dst_key) for r in rejected_rows}
+            pred_min = float(get_setting("graph.prediction_min_score", default=0.45, db=db) or 0.45)
+            pred_top = int(get_setting("graph.prediction_top_n", default=25, db=db) or 25)
+
+            preds = predict_links(
+                G,
+                node_meta=node_meta,
+                rejected_pairs=rejected_pairs,
+                min_score=pred_min,
+                top_n=pred_top,
+            )
+            # Replace pending rows, keep reviewed rows
+            db.query(LinkPrediction).filter(
+                LinkPrediction.case_id == cid, LinkPrediction.state == "pending"
+            ).delete()
+            db.flush()
+            for pr in preds:
+                lp = LinkPrediction(
+                    case_id=cid,
+                    src_key=pr["src_key"],
+                    dst_key=pr["dst_key"],
+                    method=pr["method"],
+                    score=pr["score"],
+                    explanation=pr["explanation"],
+                    state="pending",
+                )
+                db.add(lp)
+                db.flush()
+                pending_preds.append(
+                    {
+                        "id": str(lp.id),
+                        "src_key": lp.src_key,
+                        "dst_key": lp.dst_key,
+                        "score": float(lp.score),
+                        "method": lp.method,
+                    }
+                )
+        else:
+            for lp in (
+                db.query(LinkPrediction)
+                .filter(LinkPrediction.case_id == cid, LinkPrediction.state == "pending")
+                .all()
+            ):
+                pending_preds.append(
+                    {
+                        "id": str(lp.id),
+                        "src_key": lp.src_key,
+                        "dst_key": lp.dst_key,
+                        "score": float(lp.score),
+                        "method": lp.method,
+                    }
+                )
+
+        # Write INCLUDES properties & PREDICTED edges in one Neo4j transaction
+        inc_rows = []
+        for k in node_keys:
+            c_info = centralities.get(k, {})
+            att_info = attention_map.get(k, {})
+            inc_rows.append(
+                {
+                    "key": k,
+                    "pagerank": float(c_info.get("pr_n", 0.0)),
+                    "betweenness": float(c_info.get("bt_n", 0.0)),
+                    "degree": int(c_info.get("degree", 0)),
+                    "community": int(communities.get(k, -1)),
+                    "attention": float(att_info.get("attention", 0.0)),
+                    "attention_reasons": list(att_info.get("reasons", [])),
+                }
+            )
+
+        def _write_neo(tx: Any) -> None:
+            tx.run(
+                """
+                UNWIND $rows AS row
+                MATCH (c:Case {case_id: $cid})-[i:INCLUDES]->(e {key: row.key})
+                SET i.pagerank = row.pagerank,
+                    i.betweenness = row.betweenness,
+                    i.degree = row.degree,
+                    i.community = row.community,
+                    i.attention = row.attention,
+                    i.attention_reasons = row.attention_reasons
+                """,
+                rows=inc_rows,
+                cid=case_id,
+            )
+            tx.run("MATCH ()-[p:PREDICTED {case_id: $cid}]->() DELETE p", cid=case_id)
+            if pending_preds:
+                tx.run(
+                    """
+                    UNWIND $rows AS row
+                    MATCH (a {key: row.src_key}), (b {key: row.dst_key})
+                    MERGE (a)-[p:PREDICTED {case_id: $cid, prediction_id: row.id}]->(b)
+                    SET p.score = row.score, p.method = row.method
+                    """,
+                    rows=pending_preds,
+                    cid=case_id,
+                )
+
+        with driver.session() as session:
+            session.execute_write(_write_neo)
 
         case.graph_version = int(case.graph_version or 0) + 1
         case.analysis_state = "idle"
         case.analysis_updated_at = _utc_now()
         run.state = "done"
         run.finished_at = _utc_now()
-        run.stats = {"nodes": node_count, "edges": edge_count, "mode": mode}
-        run.diff = {"new_nodes": node_count, "new_links": edge_count}
+        run.stats = {
+            "nodes": G.number_of_nodes(),
+            "edges": G.number_of_edges(),
+            "communities": len(comm_out["groups"]),
+            "predictions": len(pending_preds),
+            "flags_added": flags_added,
+            "mode": mode,
+        }
+        run.diff = {
+            "new_nodes": G.number_of_nodes(),
+            "new_links": G.number_of_edges(),
+            "communities": len(comm_out["groups"]),
+            "flags_added": flags_added,
+        }
         db.commit()
 
         publish_live(

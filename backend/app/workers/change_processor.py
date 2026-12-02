@@ -29,12 +29,39 @@ _CONFIG_SCOPE_MAP: dict[str, str] = {
 }
 
 
+_STALE_PREFIXES = ("graph.", "ranking.", "finance.")
+
+
+def mark_cases_stale_for_settings(db: Session, keys: list[str], *, queue_runs: bool = True) -> int:
+    """Mark open cases stale when analysis settings change (§10.1)."""
+    if not any(k.startswith(_STALE_PREFIXES) for k in keys):
+        return 0
+    rows = db.execute(
+        text(
+            "UPDATE cases SET analysis_state = 'stale' "
+            "WHERE NOT is_deleted AND closed_at IS NULL "
+            "RETURNING id"
+        )
+    ).fetchall()
+    db.commit()
+    if queue_runs and rows:
+        from app.pipeline.tasks import analyse_case
+
+        for r in rows:
+            analyse_case.delay(str(r[0]), "full", "setting")
+    return len(rows)
+
+
 def dispatch_event(kind: str, case_id: str | None, payload: dict[str, Any]) -> None:
     """Handle one change_events row (idempotent)."""
     if kind in _CONFIG_SCOPE_MAP:
         scope = _CONFIG_SCOPE_MAP[kind]
         if kind == "setting.changed":
             evict_settings_cache()
+            keys = payload.get("keys") or []
+            if any(str(k).startswith(_STALE_PREFIXES) for k in keys):
+                with SessionLocal() as sdb:
+                    mark_cases_stale_for_settings(sdb, [str(k) for k in keys], queue_runs=True)
         elif kind == "option.changed":
             evict_options_cache(payload.get("list_key"))
         publish_live("config.changed", {"scope": scope})

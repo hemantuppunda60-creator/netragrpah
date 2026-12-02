@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added – M-6 Analysis algorithms and graph UI
+- Analysis pipeline (`app/pipeline/analytics/`): `subgraph.py` (case-scoped NetworkX projection with 20,000-node guard), `centrality.py` (weighted PageRank, weighted betweenness with `k=200` approximation > 2,000 nodes, degree), `communities.py` (Louvain `seed=42`, Jaccard `>= 0.5` stable ID matching, `new_community` & `bridge` flags), `ranking.py` (normalised attention score with plain-language reasons), `link_prediction.py` (Adamic-Adar + Jaccard for eligible pairs), and `similar.py` (case similarity with 10-min Redis caching).
+- `run_analyse_case` task updates Neo4j `INCLUDES` & `PREDICTED` edges, upserts `AnalysisFlag` & `LinkPrediction`, computes run `diff`, increments `graph_version`, and emits `analysis.done`.
+- `change_processor` (`mark_cases_stale_for_settings`) marks open cases `stale` on `graph.*`, `ranking.*`, or `finance.*` setting updates.
+- Graph & Analytics API endpoints (`GET /api/cases/{id}/communities`, `/attention`, `/predictions`, `/flags`, `/similar`, plus `POST /api/predictions/{id}/accept|reject` and `POST /api/flags/{id}/acknowledge|dismiss`).
+- Frontend `InsightsTab` (attention ranking, communities, `"Predicted, unverified"` links review, patterns/flags with `"How is this calculated?"` toggles), `GraphTab` enhancements (`Predicted` toggle, `Focus depth` 1–3, `Path to…` shortest path), Overview `"What changed"` card, and `ConfigPage` live attention weight total guard (`1.00`).
+- M-6 graph factories (`tests/factories/graph_factories.py`), backend tests (`test_m6_analysis_and_insights.py`), and frontend tests (`m6.insights.test.tsx`).
+
 ### Added – M-3 Registry and import wizard
 - Alembic migration `0002_registry_and_imports` and ORM models (`persons`, `identifiers`, `person_relations`, `duplicate_candidates`, `person_merges`, `import_jobs`).
 - Canonical normalisation (`core/normalise.py`), org-unit scoping & §8.6 masking (`core/scoping.py`), and §11.2 duplicate scoring (`services/dedupe_service.py`).

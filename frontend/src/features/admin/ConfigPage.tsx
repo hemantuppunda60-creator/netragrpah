@@ -205,13 +205,20 @@ export function ConfigPage() {
   const renderSettingsGroup = (groups: string[]) => {
     const items = groups.flatMap((g) => groupedSettings?.[g] ?? [])
     const dirtyCount = Object.keys(draftSettings).length
+    const rankingWeightItems = items.filter((s) => s.key.startsWith('ranking.weight_'))
+    const rankingWeightTotal = rankingWeightItems.reduce((acc, s) => {
+      const v = s.key in draftSettings ? draftSettings[s.key] : s.value
+      return acc + Number(v ?? 0)
+    }, 0)
+    const invalidWeightSum =
+      rankingWeightItems.length > 0 && Math.abs(rankingWeightTotal - 1) >= 0.01
     return (
       <Card>
         <CardHeader
           title="Settings"
           actions={
             <Button
-              disabled={dirtyCount === 0}
+              disabled={dirtyCount === 0 || invalidWeightSum}
               loading={saveSettingsMutation.isPending}
               onClick={() => saveSettingsMutation.mutate(draftSettings)}
             >
@@ -219,6 +226,17 @@ export function ConfigPage() {
             </Button>
           }
         />
+        {rankingWeightItems.length > 0 && (
+          <div
+            className={`mb-4 rounded border px-3 py-2 text-xs ${
+              invalidWeightSum
+                ? 'border-danger/40 bg-danger-soft text-danger'
+                : 'border-border bg-surface-2 text-text-2'
+            }`}
+          >
+            Attention weight total: <strong>{rankingWeightTotal.toFixed(2)}</strong> / 1.00
+          </div>
+        )}
         <div className="space-y-4">
           {items.map((s) => {
             const val = s.key in draftSettings ? draftSettings[s.key] : s.value
