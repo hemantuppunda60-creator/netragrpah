@@ -436,6 +436,7 @@ def get_me(current_user: CurrentUser, db: DbDep):
         },
         "permissions": permissions,
         "settings": pub_settings,
+        "llm_enabled": bool(get_settings().llm_enabled and pub_settings.get("llm.enabled", False)),
     }
 
 

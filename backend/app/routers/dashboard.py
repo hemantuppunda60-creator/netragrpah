@@ -217,5 +217,230 @@ def get_widget_data(
             "generated_at": now_iso,
         }
 
-    # Remaining analysis/intelligence widgets return empty state until M-5..M-8
+    if widget_key == "kpi_alerts":
+        from app.db.models.alerts import AccessRequest, CrossAlert
+
+        vis_ids = [c.id for c in db.scalars(visible_cases_query(db, current_user)).all()]
+        new_alerts = (
+            db.query(CrossAlert)
+            .filter(CrossAlert.case_id.in_(vis_ids), CrossAlert.state == "open")
+            .count()
+            if vis_ids
+            else 0
+        )
+        pending_reqs = (
+            db.query(AccessRequest)
+            .filter(AccessRequest.requester_id == current_user.id, AccessRequest.state == "pending")
+            .count()
+        )
+        if new_alerts == 0 and pending_reqs == 0:
+            return {
+                "state": "empty",
+                "data": {"new_alerts": 0, "pending_requests": 0},
+                "generated_at": now_iso,
+            }
+        return {
+            "state": "ok",
+            "data": {"new_alerts": new_alerts, "pending_requests": pending_reqs},
+            "generated_at": now_iso,
+        }
+
+    if widget_key == "my_cases":
+        from app.db.models.cases import CaseMember
+
+        member_cids = {
+            cid
+            for (cid,) in db.query(CaseMember.case_id)
+            .filter(CaseMember.user_id == current_user.id)
+            .all()
+        }
+        vis = db.scalars(
+            visible_cases_query(db, current_user).order_by(Case.updated_at.desc())
+        ).all()
+        mine = [c for c in vis if c.created_by == current_user.id or c.id in member_cids][:8]
+        if not mine:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        return {
+            "state": "ok",
+            "data": {
+                "items": [
+                    {
+                        "id": str(c.id),
+                        "case_code": c.case_code,
+                        "title": c.title,
+                        "status": c.status,
+                        "updated_at": c.updated_at.isoformat(),
+                    }
+                    for c in mine
+                ]
+            },
+            "generated_at": now_iso,
+        }
+
+    if widget_key == "recent_activity":
+        from app.db.models.analysis import AnalysisRun
+        from app.db.models.cases import Evidence
+
+        vis_map = {c.id: c for c in db.scalars(visible_cases_query(db, current_user)).all()}
+        if not vis_map:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        events: list[dict[str, Any]] = []
+        evs = (
+            db.query(Evidence)
+            .filter(Evidence.case_id.in_(list(vis_map.keys())), Evidence.is_deleted.is_(False))
+            .order_by(Evidence.uploaded_at.desc())
+            .limit(10)
+            .all()
+        )
+        for ev in evs:
+            c = vis_map[ev.case_id]
+            events.append(
+                {
+                    "id": str(ev.id),
+                    "kind": f"evidence.{ev.ingest_status}",
+                    "case_code": c.case_code,
+                    "label": f"{ev.original_filename} ({ev.ingest_status})",
+                    "ts": ev.uploaded_at.isoformat(),
+                }
+            )
+        runs = (
+            db.query(AnalysisRun)
+            .filter(AnalysisRun.case_id.in_(list(vis_map.keys())))
+            .order_by(AnalysisRun.started_at.desc())
+            .limit(10)
+            .all()
+        )
+        for run in runs:
+            c = vis_map[run.case_id]
+            events.append(
+                {
+                    "id": str(run.id),
+                    "kind": f"analysis.{run.state}",
+                    "case_code": c.case_code,
+                    "label": f"Analysis {run.state} ({run.trigger})",
+                    "ts": (run.finished_at or run.started_at).isoformat(),
+                }
+            )
+        events.sort(key=lambda x: x["ts"], reverse=True)
+        events = events[:10]
+        if not events:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        return {"state": "ok", "data": {"items": events}, "generated_at": now_iso}
+
+    if widget_key == "attention_people":
+        from app.neo.client import get_neo4j_driver
+
+        vis_map = {str(c.id): c for c in db.scalars(visible_cases_query(db, current_user)).all()}
+        if not vis_map:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        try:
+            with get_neo4j_driver().session() as session:
+                rows = session.run(
+                    """
+                    MATCH (c:Case)-[i:INCLUDES]->(e)
+                    WHERE c.case_id IN $cids AND i.attention IS NOT NULL
+                    RETURN c.case_id AS case_id, e.key AS key, labels(e)[0] AS type,
+                           coalesce(e.name, e.value, e.key) AS label,
+                           i.attention AS attention, i.attention_reasons AS reasons
+                    ORDER BY i.attention DESC LIMIT 8
+                    """,
+                    cids=list(vis_map.keys()),
+                ).data()
+        except Exception:
+            rows = []
+        if not rows:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        return {
+            "state": "ok",
+            "data": {
+                "items": [
+                    {
+                        "key": r["key"],
+                        "type": r["type"],
+                        "label": r["label"],
+                        "case_code": vis_map[r["case_id"]].case_code,
+                        "attention": round(float(r["attention"] or 0.0), 3),
+                        "reasons": list(r.get("reasons") or []),
+                    }
+                    for r in rows
+                ]
+            },
+            "generated_at": now_iso,
+        }
+
+    if widget_key == "flagged_patterns":
+        from app.db.models.analysis import AnalysisFlag
+
+        vis_map = {c.id: c for c in db.scalars(visible_cases_query(db, current_user)).all()}
+        if not vis_map:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        flags = (
+            db.query(AnalysisFlag)
+            .filter(AnalysisFlag.case_id.in_(list(vis_map.keys())), AnalysisFlag.state == "open")
+            .order_by(AnalysisFlag.created_at.desc())
+            .limit(12)
+            .all()
+        )
+        if not flags:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        by_kind: dict[str, int] = {}
+        for fl in flags:
+            by_kind[fl.kind] = by_kind.get(fl.kind, 0) + 1
+        return {
+            "state": "ok",
+            "data": {
+                "by_kind": by_kind,
+                "items": [
+                    {
+                        "id": str(fl.id),
+                        "kind": fl.kind,
+                        "case_code": vis_map[fl.case_id].case_code,
+                        "subject": fl.subject_label or fl.subject_key,
+                        "reason": fl.reasons[0] if fl.reasons else fl.kind,
+                    }
+                    for fl in flags[:8]
+                ],
+            },
+            "generated_at": now_iso,
+        }
+
+    if widget_key == "cases_by_status":
+        vis = db.scalars(visible_cases_query(db, current_user)).all()
+        if not vis:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        counts: dict[str, int] = {}
+        for c in vis:
+            counts[c.status] = counts.get(c.status, 0) + 1
+        opt_rows = db.execute(
+            text("SELECT value, label FROM option_lists WHERE list_key = 'case_status'")
+        ).fetchall()
+        labels = {str(r[0]): str(r[1]) for r in opt_rows}
+        return {
+            "state": "ok",
+            "data": {
+                "items": [
+                    {"key": k, "label": labels.get(k, k), "count": v}
+                    for k, v in sorted(counts.items())
+                ]
+            },
+            "generated_at": now_iso,
+        }
+
+    if widget_key == "crimes_over_time":
+        vis = db.scalars(visible_cases_query(db, current_user)).all()
+        if not vis:
+            return {"state": "empty", "data": {"points": []}, "generated_at": now_iso}
+        buckets: dict[str, int] = {}
+        for c in vis:
+            dt = c.occurred_at or c.created_at
+            m = dt.strftime("%Y-%m")
+            buckets[m] = buckets.get(m, 0) + 1
+        return {
+            "state": "ok",
+            "data": {
+                "points": [{"period": k, "count": buckets[k]} for k in sorted(buckets.keys())]
+            },
+            "generated_at": now_iso,
+        }
+
     return {"state": "empty", "data": {}, "generated_at": now_iso}

@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added – M-8 Dashboards, trends, summary, report, assistant
+- Alembic migration `0006_reports_and_chat` and ORM models (`ChatSession`, `ChatMessage`, `Report`).
+- Live dashboard widgets (`kpi_alerts`, `my_cases`, `recent_activity`, `attention_people`, `flagged_patterns`, `cases_by_status`, `crimes_over_time`) in `routers/dashboard.py`.
+- Trends, 3-month moving-average + least-squares forecast, and grid hotspots API (`routers/hotspots.py`).
+- Canonical fact bundle, safety validator (`core/safety.py`), optional OpenAI-compatible LLM client with pseudonymisation (`pipeline/llm.py`, `pipeline/prompts.py`), summary builder (`pipeline/summary.py`), ReportLab A4 PDF generator (`pipeline/pdf_report.py`), and `routers/reports.py`.
+- Closed-intent investigative assistant (`pipeline/assistant.py`, `routers/chat.py`) with safety screening, 16-intent catalogue, and 20 msg/min rate limit.
+- Frontend `SummaryTab`, `TrendsPage` (with `react-leaflet` map), `AssistantPage`, and M-8 dashboard widget cards.
+- M-8 tests (`test_m8_dashboards_summary_chat.py`, `m8.dashboards_summary_chat.test.tsx`).
+
 ### Added – M-7 Finance, timeline, cross-case, alerts, access
 - Alembic migration `0005_alerts_access_notifications` and ORM models (`CrossAlert`, `AccessRequest`, `Notification`).
 - Financial pattern detectors (`app/pipeline/analytics/finance.py`) for `structuring`, `pass_through`, `fan_in`, `fan_out`, and `loop` using `finance.*` settings and SHA-1 fingerprints.

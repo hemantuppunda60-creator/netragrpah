@@ -85,10 +85,10 @@ Track milestone checklists here. Tick every box before starting the next milesto
 
 ## M-8  Dashboards, trends, summary, report, assistant  *(est. 6 days)*
 
-- [ ] Backend: widget endpoints, trends, hotspot, forecast, fact bundle, summary builder, PDF, LLM client, chat
-- [ ] Frontend: dashboard grid, Trends page, Summary tab, PDF export, Assistant page
-- [ ] Tests: widget shapes, summary validator, chat intents, J7, J9
-- [ ] **Pass condition**: every role dashboard renders live data; summary + PDF generated; assistant stays in-scope
+- [x] Backend: widget endpoints, trends, hotspot, forecast, fact bundle, summary builder, PDF, LLM client, chat
+- [x] Frontend: dashboard grid, Trends page, Summary tab, PDF export, Assistant page
+- [x] Tests: widget shapes, summary validator, chat intents, J7, J9
+- [x] **Pass condition**: every role dashboard renders live data; summary + PDF generated; assistant stays in-scope
 
 ---
 

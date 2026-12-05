@@ -243,6 +243,142 @@ export function DashboardWidgetCard({
     )
   }
 
+  if (widget.key === 'kpi_alerts') {
+    const newAlerts = Number(data.data.new_alerts ?? 0)
+    const pendingReqs = Number(data.data.pending_requests ?? 0)
+    return (
+      <StatCard
+        title={meta.title}
+        value={newAlerts + pendingReqs}
+        delta={`${newAlerts} alerts · ${pendingReqs} requests`}
+        className="h-full"
+      />
+    )
+  }
+
+  if (widget.key === 'my_cases' || widget.key === 'recent_cases') {
+    const items =
+      (data.data.items as Array<{ id: string; case_code: string; title: string; status: string }>) ?? []
+    return (
+      <Card className="h-full">
+        <CardHeader title={meta.title} />
+        <ul className="divide-y divide-border text-xs">
+          {items.map((c) => (
+            <li key={c.id} className="flex items-center justify-between py-2">
+              <Link to={`/cases/${encodeURIComponent(c.case_code)}`} className="font-medium text-accent hover:underline">
+                {c.case_code} — {c.title}
+              </Link>
+              <Badge variant="neutral">{c.status}</Badge>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    )
+  }
+
+  if (widget.key === 'recent_activity') {
+    const items =
+      (data.data.items as Array<{ id: string; case_code: string; label: string; ts: string }>) ?? []
+    return (
+      <Card className="h-full">
+        <CardHeader title={meta.title} />
+        <ul className="divide-y divide-border text-xs">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center justify-between py-2">
+              <span className="text-text">
+                <span className="font-semibold">{item.case_code}:</span> {item.label}
+              </span>
+              <span className="text-text-3">{new Date(item.ts).toLocaleDateString()}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    )
+  }
+
+  if (widget.key === 'attention_people') {
+    const items =
+      (data.data.items as Array<{ key: string; label: string; case_code: string; attention: number; reasons: string[] }>) ?? []
+    return (
+      <Card className="h-full">
+        <CardHeader title={meta.title} />
+        <ul className="divide-y divide-border text-xs">
+          {items.map((p) => (
+            <li key={`${p.case_code}-${p.key}`} className="py-2 space-y-0.5">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-text">{p.label}</span>
+                <Badge variant="accent">{p.attention}</Badge>
+              </div>
+              <div className="text-text-3">{p.case_code} · {p.reasons[0] ?? 'Connected'}</div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    )
+  }
+
+  if (widget.key === 'flagged_patterns') {
+    const items =
+      (data.data.items as Array<{ id: string; kind: string; case_code: string; subject: string; reason: string }>) ?? []
+    return (
+      <Card className="h-full">
+        <CardHeader title={meta.title} />
+        <ul className="divide-y divide-border text-xs">
+          {items.map((f) => (
+            <li key={f.id} className="py-2 space-y-0.5">
+              <div className="flex items-center justify-between">
+                <Badge variant="warning">{f.kind}</Badge>
+                <Link to={`/cases/${encodeURIComponent(f.case_code)}`} className="text-accent hover:underline">
+                  {f.case_code}
+                </Link>
+              </div>
+              <div className="text-text-2">{f.reason}</div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    )
+  }
+
+  if (widget.key === 'cases_by_status') {
+    const items = (data.data.items as Array<{ key: string; label: string; count: number }>) ?? []
+    return (
+      <Card className="h-full">
+        <CardHeader title={meta.title} />
+        <div className="space-y-2 text-xs">
+          {items.map((it) => (
+            <div key={it.key} className="flex items-center justify-between">
+              <span className="text-text-2">{it.label}</span>
+              <Badge variant="neutral">{it.count}</Badge>
+            </div>
+          ))}
+        </div>
+      </Card>
+    )
+  }
+
+  if (widget.key === 'crimes_over_time') {
+    const points = (data.data.points as Array<{ period: string; count: number }>) ?? []
+    const maxC = Math.max(1, ...points.map((p) => p.count))
+    return (
+      <Card className="h-full">
+        <CardHeader title={meta.title} />
+        <div className="flex items-end gap-2 h-24 pt-2">
+          {points.map((p) => (
+            <div key={p.period} className="flex flex-1 flex-col items-center gap-1">
+              <div
+                className="w-full rounded-t bg-accent/80"
+                style={{ height: `${Math.max(8, (p.count / maxC) * 64)}px` }}
+                title={`${p.period}: ${p.count}`}
+              />
+              <span className="text-[10px] text-text-3">{p.period.slice(5)}</span>
+            </div>
+          ))}
+        </div>
+      </Card>
+    )
+  }
+
   return (
     <Card className="h-full">
       <CardHeader title={meta.title} />

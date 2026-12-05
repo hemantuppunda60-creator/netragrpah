@@ -19,6 +19,8 @@ import { CreateCasePage } from './features/cases/CreateCasePage'
 import { CaseWorkspacePage } from './features/cases/CaseWorkspacePage'
 import { AlertsPage } from './features/alerts/AlertsPage'
 import { AccessRequestsPage } from './features/alerts/AccessRequestsPage'
+import { TrendsPage } from './features/trends/TrendsPage'
+import { AssistantPage } from './features/assistant/AssistantPage'
 import { ImportWizardPage } from './features/imports/ImportWizardPage'
 import { ForbiddenPage } from './pages/Forbidden'
 import { NotFoundPage } from './pages/NotFound'
@@ -117,6 +119,22 @@ export function AppRoutes() {
           element={
             <RequirePermission permission={['access.request', 'access.approve']}>
               <AccessRequestsPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/trends"
+          element={
+            <RequirePermission permission="trends.view">
+              <TrendsPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/assistant"
+          element={
+            <RequirePermission permission="chat.use">
+              <AssistantPage />
             </RequirePermission>
           }
         />

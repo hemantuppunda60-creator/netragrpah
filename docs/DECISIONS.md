@@ -87,3 +87,12 @@ Format: `[M-n] date – decision – reason`.
 | --- | --- | --- |
 | 2026-12-02 | Enforce access-grant expiry both on-read in `_has_active_grant` (`scoping.py`) and via hourly Celery Beat `expire_access_requests` task | Guarantees exact boundary expiry (`expires_at <= now()`) immediately on access and in background cleanup per §8.5 |
 | 2026-12-02 | Run `detect_finance_patterns` and `detect_cross_case_matches` in `run_analyse_case` before the `enough_data` graph threshold check | Ensures small cases (e.g., 2-account transaction files or 1 shared phone) still produce financial flags and cross-branch alerts |
+
+---
+
+## M-8 Decisions
+
+| Date | Decision | Reason / Spec reference |
+| --- | --- | --- |
+| 2026-12-03 | Store generated ReportLab PDFs in MinIO `reports` bucket with `/tmp/netragraph_reports` fallback and SHA-256 in `reports.params` | Matches M-3/M-4 storage pattern so PDF export and download work both in Docker MinIO and isolated integration tests |
+| 2026-12-03 | Validate all LLM summary and chat outputs token-by-token against the cited canonical facts (`core/safety.py`) with 1 retry and automatic fallback to `template` | Guarantees zero hallucinated numbers/names or forbidden guilt words per §12.3–12.4 |

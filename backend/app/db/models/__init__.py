@@ -15,6 +15,7 @@ from app.db.models.cases import (  # noqa: F401
     LocationEvent,
     Transaction,
 )
+from app.db.models.chat_reports import ChatMessage, ChatSession, Report  # noqa: F401
 from app.db.models.config import (  # noqa: F401
     CustomFieldDef,
     DashboardLayout,
