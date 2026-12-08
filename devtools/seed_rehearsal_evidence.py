@@ -46,6 +46,12 @@ def print_counts(label: str) -> dict[str, int]:
     drv = get_neo4j_driver()
     with drv.session() as ns:
         neo4j_nodes = int(ns.run("MATCH (n) RETURN count(n) AS n").single()["n"])
+        neo4j_accepted_links = int(
+            ns.run(
+                "MATCH ()-[l:LINK {verified: true, origin: 'prediction_accepted'}]->() "
+                "RETURN count(l) AS n"
+            ).single()["n"]
+        )
 
     out = {
         "pg_cases": pg_counts["cases"],
@@ -55,6 +61,7 @@ def print_counts(label: str) -> dict[str, int]:
         "mongo_docs": mongo_docs,
         "minio_files": minio_files,
         "neo4j_nodes": neo4j_nodes,
+        "neo4j_accepted_links": neo4j_accepted_links,
     }
     print(f"[{label}] {out}")
     return out
@@ -167,6 +174,48 @@ def main() -> None:
             if c_get.get("analysis_state") == "done":
                 break
             time.sleep(1.0)
+
+        # Create a pending prediction and accept it via API so Neo4j has a verified accepted link
+        import uuid
+        from app.db.models.analysis import LinkPrediction
+
+        with SessionLocal() as db:
+            lp = LinkPrediction(
+                case_id=uuid.UUID(cid),
+                src_key="+919000055501",
+                dst_key="+919000055503",
+                score=0.88,
+                method="adamic_adar",
+                state="pending",
+            )
+            db.add(lp)
+            db.commit()
+            lp_id = str(lp.id)
+
+        ca_res = client.post(
+            "/api/users",
+            headers=adm_h,
+            json={
+                "officer_id": "bk_ca",
+                "full_name": "Backup Analyst",
+                "email": "bkca@test.com",
+                "role": "crime_analyst",
+                "branch_id": br["id"],
+            },
+        )
+        assert ca_res.status_code == 201, ca_res.text
+        tok_ca = client.post(
+            "/api/auth/login",
+            json={"officer_id": "bk_ca", "password": ca_res.json()["temporary_password"]},
+        ).json()["access_token"]
+        ca_h = {"Authorization": f"Bearer {tok_ca}"}
+
+        acc = client.post(
+            f"/api/predictions/{lp_id}/accept",
+            headers=ca_h,
+            json={"reason": "Verified during rehearsal"},
+        )
+        assert acc.status_code == 200, acc.text
 
     print_counts("BEFORE_BACKUP")
 

@@ -431,6 +431,42 @@ def ingest_evidence(self: Any, evidence_id: str) -> dict[str, Any]:
                 lock.release()
 
 
+def _restore_accepted_predictions(db: Session, cid: uuid.UUID, case_id: str) -> None:
+    """Ensure accepted LinkPrediction rows in PostgreSQL exist as verified :LINK edges in Neo4j."""
+    from app.neo.client import get_neo4j_driver
+
+    accepted_preds = [
+        {
+            "id": str(lp.id),
+            "src_key": lp.src_key,
+            "dst_key": lp.dst_key,
+            "pair": f"{lp.src_key}->{lp.dst_key}",
+            "score": float(lp.score),
+        }
+        for lp in db.query(LinkPrediction)
+        .filter(LinkPrediction.case_id == cid, LinkPrediction.state == "accepted")
+        .all()
+    ]
+    if not accepted_preds:
+        return
+    driver = get_neo4j_driver()
+    with driver.session() as session:
+        session.run(
+            """
+            UNWIND $rows AS row
+            MATCH (a {key: row.src_key}), (b {key: row.dst_key})
+            MERGE (a)-[l:LINK {case_id: $cid, rel_type: 'associated_with', pair: row.pair}]->(b)
+              ON CREATE SET l.id = row.id,
+                            l.verified = true,
+                            l.origin = 'prediction_accepted',
+                            l.created_at = datetime()
+            SET l.directed = false, l.weight = 1, l.confidence = row.score
+            """,
+            rows=accepted_preds,
+            cid=case_id,
+        )
+
+
 def run_analyse_case(
     db: Session,
     case_id: str,
@@ -481,6 +517,9 @@ def run_analyse_case(
         G = sub["G"]
         node_meta = sub["node_meta"]
         prev_communities = sub["prev_communities"]
+
+        # Restore accepted predictions before enough_data early return so small cases keep them
+        _restore_accepted_predictions(db, cid, case_id)
 
         if not sub["enough_data"]:
             case.graph_version = int(case.graph_version or 0) + 1

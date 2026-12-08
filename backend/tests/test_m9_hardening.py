@@ -271,3 +271,70 @@ class TestM9PerformanceChecks:
         elapsed_ms = (time.perf_counter() - t0) * 1000
         assert res.status_code == 200
         assert elapsed_ms < 500.0
+
+    def test_accepted_prediction_restored_after_neo4j_wipe_and_rebuild(
+        self, client, db_session, m9_actors
+    ):
+        from app.db.models.analysis import LinkPrediction
+        from app.neo.client import ensure_constraints, get_neo4j_driver
+        from app.pipeline.tasks import run_analyse_case
+
+        io_hdrs = {"Authorization": f"Bearer {m9_actors['io']}"}
+        cr = client.post(
+            "/api/cases",
+            headers=io_hdrs,
+            json={"title": "Accepted Pred Rebuild Case", "category": "fraud"},
+        )
+        assert cr.status_code == 201
+        cid = cr.json()["id"]
+
+        ensure_constraints()
+        drv = get_neo4j_driver()
+        k1 = "phone:+919000077701"
+        k2 = "phone:+919000077702"
+        with drv.session() as ns:
+            ns.run(
+                """
+                MERGE (c:Case {case_id: $cid})
+                MERGE (a:Phone {key: $k1}) SET a.value = '+919000077701'
+                MERGE (b:Phone {key: $k2}) SET b.value = '+919000077702'
+                MERGE (c)-[:INCLUDES {case_id: $cid, mentions: 1}]->(a)
+                MERGE (c)-[:INCLUDES {case_id: $cid, mentions: 1}]->(b)
+                """,
+                cid=cid,
+                k1=k1,
+                k2=k2,
+            )
+
+        lp = LinkPrediction(
+            case_id=uuid.UUID(cid),
+            src_key=k1,
+            dst_key=k2,
+            score=0.91,
+            method="adamic_adar",
+            state="accepted",
+        )
+        db_session.add(lp)
+        db_session.commit()
+
+        # Simulate Neo4j wipe of accepted links followed by rebuild
+        with drv.session() as ns:
+            ns.run("MATCH ()-[l:LINK {case_id: $cid}]->() DELETE l", cid=cid)
+
+        run_analyse_case(db_session, cid, mode="full", trigger="cli")
+
+        with drv.session() as ns:
+            cnt = ns.run(
+                """
+                MATCH (a:Phone {key: $k1})-[l:LINK {
+                    case_id: $cid,
+                    verified: true,
+                    origin: 'prediction_accepted'
+                }]->(b:Phone {key: $k2})
+                RETURN count(l) AS n
+                """,
+                cid=cid,
+                k1=k1,
+                k2=k2,
+            ).single()["n"]
+        assert int(cnt) == 1
