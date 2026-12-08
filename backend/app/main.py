@@ -12,6 +12,11 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+from slowapi.util import get_remote_address
 
 from app.config import get_settings
 from app.core.errors import register_error_handlers
@@ -114,16 +119,36 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # --- Rate limiting ---
+    rate_limit = "120/minute" if settings.APP_ENV == "production" else "2000/minute"
+    limiter = Limiter(key_func=get_remote_address, default_limits=[rate_limit])
+    app.state.limiter = limiter
+
+    @app.exception_handler(RateLimitExceeded)
+    async def _rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Too many requests. Please slow down.",
+                }
+            },
+        )
+
+    app.add_middleware(SlowAPIMiddleware)
+
     # --- CORS ---
+    is_prod = settings.APP_ENV == "production"
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] if is_prod else ["*"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"] if is_prod else ["*"],
     )
 
-    # --- Request-ID middleware ---
+    # --- Request-ID & Security Headers middleware ---
     @app.middleware("http")
     async def add_request_id(request: Request, call_next: object) -> Response:
         request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
@@ -131,6 +156,18 @@ def create_app() -> FastAPI:
         structlog.contextvars.bind_contextvars(request_id=request_id)
         response: Response = await call_next(request)  # type: ignore[misc]
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "connect-src 'self'"
+        )
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        if proto == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
     # --- Error handlers ---

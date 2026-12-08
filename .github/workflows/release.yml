@@ -1,0 +1,28 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production images
+        run: |
+          cp .env.example .env
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml build
+      - name: Generate OpenAPI & API docs check
+        run: |
+          test -f docs/API.md
+      - name: Package release archive
+        run: |
+          tar -czf netragraph-${GITHUB_REF_NAME}.tar.gz docker-compose.yml docker-compose.prod.yml deploy/ docs/ README.md Makefile .env.example
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: netragraph-${{ github.ref_name }}.tar.gz
+          generate_release_notes: true

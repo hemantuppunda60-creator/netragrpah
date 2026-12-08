@@ -14,6 +14,7 @@ x-backend-env: &backend-env
   SECRET_KEY: ${SECRET_KEY}
   ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
   REFRESH_TOKEN_HOURS: ${REFRESH_TOKEN_HOURS:-8}
+  # DEV ONLY default (netra:netra) – override DATABASE_URL & POSTGRES_PASSWORD in .env for production
   DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://netra:netra@postgres:5432/netragraph}
   MONGO_URL: ${MONGO_URL:-mongodb://mongo:27017}
   MONGO_DB: ${MONGO_DB:-netragraph}
@@ -46,9 +47,9 @@ services:
     image: postgres:16
     restart: unless-stopped
     environment:
-      POSTGRES_USER: netra
-      POSTGRES_PASSWORD: netra
-      POSTGRES_DB: netragraph
+      POSTGRES_USER: ${POSTGRES_USER:-netra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-netra}  # DEV ONLY – override in .env for production
+      POSTGRES_DB: ${POSTGRES_DB:-netragraph}
     volumes:
       - pg_data:/var/lib/postgresql/data
     networks:

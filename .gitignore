@@ -1,4 +1,9 @@
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
 *.pyc
 __pycache__/
 .pytest_cache/

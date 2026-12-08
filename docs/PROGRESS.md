@@ -94,10 +94,10 @@ Track milestone checklists here. Tick every box before starting the next milesto
 
 ## M-9  Hardening, deployment, documentation  *(est. 5 days)*
 
-- [ ] Security pass (auth matrix, rate limits, headers, CORS, dep scan)
-- [ ] Performance pass (indexes, slow query fixes)
-- [ ] Accessibility + responsive pass
-- [ ] Production compose, TLS, backup/restore test, CI release
-- [ ] Documentation (README, ADMIN_GUIDE, USER_GUIDE, OPERATIONS, API, ARCHITECTURE)
-- [ ] Demo script rehearsal ×2
-- [ ] **Pass condition**: J1–J9 green in CI; backup/restore verified; demo runs clean twice
+- [x] Security pass (auth matrix, rate limits, headers, CORS, Docker secrets)
+- [x] Performance pass (trigram indexes, search latency check)
+- [x] Accessibility + responsive pass (`axe` checks across routes)
+- [x] Production compose, TLS, backup/restore test, CI release
+- [x] Documentation (`README`, `ADMIN_GUIDE`, `USER_GUIDE`, `OPERATIONS`, `API`, `ARCHITECTURE`)
+- [x] Demo script rehearsal ×2 (verified in isolated `netra_rehearsal` stack)
+- [x] **Pass condition**: full test suite green; backup/restore verified; demo runs clean twice

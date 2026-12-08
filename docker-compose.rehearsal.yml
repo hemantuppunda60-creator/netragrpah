@@ -1,0 +1,14 @@
+# Isolated throwaway rehearsal override (use with: docker compose -p netra_rehearsal -f docker-compose.yml -f docker-compose.rehearsal.yml)
+services:
+  neo4j:
+    ports: !override
+      - "17474:7474"
+      - "17687:7687"
+
+  minio:
+    ports: !override
+      - "19001:9001"
+
+  gateway:
+    ports: !override
+      - "18080:80"

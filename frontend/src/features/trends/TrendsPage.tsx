@@ -69,7 +69,7 @@ export function TrendsPage() {
   const maxCat = Math.max(1, ...(trends?.by_category ?? []).map((c) => c.count))
 
   const center: [number, number] =
-    hotspots && hotspots.points.length > 0
+    hotspots?.points && hotspots.points.length > 0
       ? [hotspots.points[0].lat, hotspots.points[0].lng]
       : [19.076, 72.8777]
 

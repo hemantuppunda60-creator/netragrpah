@@ -96,3 +96,12 @@ Format: `[M-n] date – decision – reason`.
 | --- | --- | --- |
 | 2026-12-03 | Store generated ReportLab PDFs in MinIO `reports` bucket with `/tmp/netragraph_reports` fallback and SHA-256 in `reports.params` | Matches M-3/M-4 storage pattern so PDF export and download work both in Docker MinIO and isolated integration tests |
 | 2026-12-03 | Validate all LLM summary and chat outputs token-by-token against the cited canonical facts (`core/safety.py`) with 1 retry and automatic fallback to `template` | Guarantees zero hallucinated numbers/names or forbidden guilt words per §12.3–12.4 |
+
+---
+
+## M-9 Decisions
+
+| Date | Decision | Reason / Spec reference |
+| --- | --- | --- |
+| 2026-12-08 | Implement `app/cli.py` using stdlib `argparse` instead of adding `typer` to `pyproject.toml` | Delivers every §18.5 operator command (`reset-admin-password`, `requeue-stuck`, `rebuild-graph`, `cleanup-demo`, `check-empty`) with zero extra container dependencies |
+| 2026-12-08 | Support `*_FILE` Docker secrets, strict production CORS/secret validation, SlowAPI rate limiting, and conditional HSTS in `config.py` / `main.py` | Enforces §8 and §18.2 hardening without breaking development compose defaults |

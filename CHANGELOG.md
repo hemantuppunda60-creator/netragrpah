@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added – M-9 Hardening, deployment, documentation
+- Pre-deployment demo cleanup (`app/core/demo_cleanup.py`) and operator CLI (`app/cli.py`: `cleanup-demo`, `check-empty`, `reset-admin-password`, `requeue-stuck`, `rebuild-graph`).
+- Security hardening (`config.py`, `main.py`): Docker `*_FILE` secrets, production CORS & 64-char `SECRET_KEY` enforcement, SlowAPI rate limiting, security headers + conditional HSTS, `ENABLE_DOCS=false` support, `.gitignore` rules for `.env.*` and private keys/certs.
+- Backup/restore enhancements (`deploy/scripts/backup.sh` with `status.json` & optional `age` encryption, `deploy/scripts/restore.sh`), `.github/workflows/e2e.yml`, `.github/workflows/release.yml`, and `docker-compose.rehearsal.yml`.
+- Full documentation suite: `README.md`, `docs/ADMIN_GUIDE.md`, `docs/USER_GUIDE.md`, `docs/OPERATIONS.md`, `docs/ARCHITECTURE.md`, and `docs/API.md` (generated from FastAPI OpenAPI via `devtools/export_openapi.py`).
+- Hardening, auth-matrix, performance, and accessibility tests (`backend/tests/test_m9_hardening.py`, `frontend/src/tests/m9.a11y_responsive.test.tsx`).
+
 ### Added – M-8 Dashboards, trends, summary, report, assistant
 - Alembic migration `0006_reports_and_chat` and ORM models (`ChatSession`, `ChatMessage`, `Report`).
 - Live dashboard widgets (`kpi_alerts`, `my_cases`, `recent_activity`, `attention_people`, `flagged_patterns`, `cases_by_status`, `crimes_over_time`) in `routers/dashboard.py`.

@@ -1,0 +1,33 @@
+name: E2E & Accessibility
+
+on:
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: "0 2 * * *"
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Start stack
+        run: |
+          cp .env.example .env
+          docker compose up -d --build
+          sleep 15
+      - name: Verify backend health
+        run: curl -fsS http://localhost:8080/api/health
+      - name: Run frontend unit & axe tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npx tsc --noEmit
+          npm run test -- --run
+      - name: Teardown
+        if: always()
+        run: docker compose down -v

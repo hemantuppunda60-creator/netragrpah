@@ -8,8 +8,10 @@ before any service connection is attempted.
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
+from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +24,30 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _load_docker_secrets(cls, data: Any) -> Any:
+        """Support Docker secret *_FILE variants for sensitive configuration."""
+        if not isinstance(data, dict):
+            return data
+        import os
+
+        for key in (
+            "SECRET_KEY",
+            "FIELD_ENCRYPTION_KEY",
+            "DATABASE_URL",
+            "NEO4J_PASSWORD",
+            "MINIO_ACCESS_KEY",
+            "MINIO_SECRET_KEY",
+            "SETUP_TOKEN",
+            "LLM_API_KEY",
+        ):
+            if not data.get(key):
+                file_path = os.environ.get(f"{key}_FILE") or data.get(f"{key}_FILE")
+                if file_path and Path(str(file_path)).is_file():
+                    data[key] = Path(str(file_path)).read_text(encoding="utf-8").strip()
+        return data
 
     # ----- Application -----
     APP_ENV: str = Field(default="development")
@@ -106,6 +132,14 @@ class Settings(BaseSettings):
         app_env = getattr(info, "data", {}).get("APP_ENV", "development")
         if app_env == "production" and len(v) < 64:
             raise ValueError("SECRET_KEY must be at least 64 characters in production")
+        return v
+
+    @field_validator("CORS_ORIGINS")
+    @classmethod
+    def _validate_cors_origins(cls, v: str, info: object) -> str:
+        app_env = getattr(info, "data", {}).get("APP_ENV", "development")
+        if app_env == "production" and "*" in v:
+            raise ValueError("CORS_ORIGINS cannot contain wildcard '*' in production")
         return v
 
 
