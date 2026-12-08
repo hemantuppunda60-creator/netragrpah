@@ -79,15 +79,27 @@ def _cmd_requeue_stuck(older_than_minutes: int) -> int:
 
 
 def _cmd_rebuild_graph(case_code: str | None) -> int:
-    from app.pipeline.tasks import analyse_case
+    from app.db.models.cases import Evidence
+    from app.pipeline.tasks import analyse_case, ingest_evidence
 
     with SessionLocal() as db:
         q = db.query(Case).filter(Case.is_deleted.is_(False))
         if case_code:
             q = q.filter(Case.case_code == case_code)
         cases = q.all()
+        ev_queued = 0
         for c in cases:
-            analyse_case.delay(str(c.id), "full", "cli")
+            evs = (
+                db.query(Evidence)
+                .filter(Evidence.case_id == c.id, Evidence.is_deleted.is_(False))
+                .all()
+            )
+            if evs:
+                for ev in evs:
+                    ingest_evidence.delay(str(ev.id))
+                    ev_queued += 1
+            else:
+                analyse_case.delay(str(c.id), "full", "cli")
         write_audit(
             db,
             action="cli.rebuild_graph",
@@ -95,10 +107,10 @@ def _cmd_rebuild_graph(case_code: str | None) -> int:
             officer_id="cli",
             object_type="system",
             object_id=case_code or "all",
-            details={"queued_cases": len(cases)},
+            details={"queued_cases": len(cases), "queued_evidence": ev_queued},
         )
         db.commit()
-        print(f"Queued graph/analysis rebuild for {len(cases)} case(s).")
+        print(f"Queued graph/analysis rebuild for {len(cases)} case(s) ({ev_queued} evidence).")
         return 0
 
 

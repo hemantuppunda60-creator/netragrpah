@@ -28,7 +28,7 @@ fi
 
 echo "--> MinIO buckets (evidence, reports, imports)..."
 mkdir -p "$DIR/minio"
-docker compose exec -T minio sh -c 'mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mirror --overwrite local/ /tmp/minio_backup'
+docker compose exec -T minio sh -c 'rm -rf /tmp/minio_backup && mkdir -p /tmp/minio_backup && mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mirror --overwrite local/ /tmp/minio_backup'
 docker compose cp minio:/tmp/minio_backup/. "$DIR/minio/"
 docker compose exec -T minio rm -rf /tmp/minio_backup
 
