@@ -1,5 +1,7 @@
 # NetraGraph
 
+> **Disclaimer**: This is a demonstration project. All data in it is synthetic, and it must not be used with real criminal records without a security review and legal clearance.
+
 On-premise Criminal Network Intelligence Platform built with FastAPI, React/TypeScript, PostgreSQL, MongoDB, Neo4j, MinIO, Redis, and Celery.
 
 ## Quick Start (Development / Evaluation)
