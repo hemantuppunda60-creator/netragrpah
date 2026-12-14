@@ -16,6 +16,8 @@ venv/
 node_modules/
 frontend/dist/
 frontend/.vite/
+desktop/node_modules/
+desktop/dist/
 *.log
 backups/
 .DS_Store
