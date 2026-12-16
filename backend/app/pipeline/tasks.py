@@ -220,6 +220,12 @@ def run_ingest_evidence(db: Session, evidence_id: str) -> dict[str, Any]:
         _record_step("clean", t_clean, True, f"extracted_chars={ev.extracted_chars}")
         _emit_progress(ev.case_id, ev.id, "clean", 40)
 
+        if ev.doc_type in ("complaint", "fir") and full_text.strip():
+            parent_case = db.get(Case, ev.case_id)
+            if parent_case is not None and not (parent_case.description or "").strip():
+                parent_case.description = full_text.strip()[:500]
+                db.commit()
+
         # Step 5: Structured data (50%)
         t_struct = _utc_now()
         # Clear any prior rows from this evidence (for reprocess idempotency)

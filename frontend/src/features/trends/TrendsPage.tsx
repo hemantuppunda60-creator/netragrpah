@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet'
+import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet'
+import 'leaflet/dist/leaflet.css'
 import { api } from '../../api/client'
 import { Card } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
@@ -31,6 +32,16 @@ interface HotspotsResponse {
 }
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+function MapSizeSync({ center }: { center: [number, number] }) {
+  const map = useMap()
+  React.useEffect(() => {
+    map.setView(center, map.getZoom())
+    const id = window.setTimeout(() => map.invalidateSize(), 150)
+    return () => window.clearTimeout(id)
+  }, [map, center])
+  return null
+}
 
 export function TrendsPage() {
   const { settings } = useAuthStore()
@@ -71,7 +82,7 @@ export function TrendsPage() {
   const center: [number, number] =
     hotspots?.points && hotspots.points.length > 0
       ? [hotspots.points[0].lat, hotspots.points[0].lng]
-      : [19.076, 72.8777]
+      : [12.9716, 77.5946]
 
   return (
     <div className="space-y-4">
@@ -163,7 +174,7 @@ export function TrendsPage() {
               {trends.by_category.map((c) => (
                 <div key={c.category} className="space-y-1">
                   <div className="flex justify-between">
-                    <span className="text-text">{c.label}</span>
+                    <span className="text-text">{c.label || c.category || 'Uncategorised'}</span>
                     <span className="font-mono text-text-2">{c.count}</span>
                   </div>
                   <div className="h-2 rounded bg-surface-2 overflow-hidden">
@@ -222,7 +233,8 @@ export function TrendsPage() {
               </div>
             </div>
             <div className="h-64 w-full overflow-hidden rounded border border-border">
-              <MapContainer center={center} zoom={11} className="h-full w-full">
+              <MapContainer center={center} zoom={7} className="h-full w-full">
+                <MapSizeSync center={center} />
                 <TileLayer url={tileUrl} />
                 {mapMode === 'hotspots'
                   ? (hotspots?.cells ?? []).map((cell, idx) => (

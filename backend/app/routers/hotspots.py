@@ -14,7 +14,7 @@ from sqlalchemy import text
 from app.core.permissions import HOTSPOTS_VIEW, TRENDS_VIEW
 from app.core.scoping import visible_cases_query
 from app.core.settings_store import get_setting
-from app.db.models.cases import Case
+from app.db.models.cases import CallRecord, Case, LocationEvent
 from app.db.models.org import OrgUnit
 from app.deps import CurrentUser, DbDep, require_permission
 
@@ -197,46 +197,66 @@ def get_hotspots(
     unlocated = 0
 
     for c in cases:
-        if c.lat is None or c.lng is None:
+        coord_pairs: list[tuple[float, float, str | None]] = []
+        if c.lat is not None and c.lng is not None:
+            coord_pairs.append((float(c.lat), float(c.lng), c.location_text))
+        else:
+            ev_coords = db.execute(
+                text("""
+                    SELECT DISTINCT ROUND(lat::numeric, 4) AS lat, ROUND(lng::numeric, 4) AS lng, tower_id AS lbl
+                    FROM call_records
+                    WHERE case_id = :cid AND lat IS NOT NULL AND lng IS NOT NULL
+                    UNION
+                    SELECT DISTINCT ROUND(lat::numeric, 4) AS lat, ROUND(lng::numeric, 4) AS lng, label AS lbl
+                    FROM location_events
+                    WHERE case_id = :cid AND lat IS NOT NULL AND lng IS NOT NULL
+                    LIMIT 50
+                """),
+                {"cid": str(c.id)},
+            ).fetchall()
+            for r in ev_coords:
+                coord_pairs.append((float(r[0]), float(r[1]), r[2] or c.location_text))
+
+        if not coord_pairs:
             unlocated += 1
             continue
-        lat = float(c.lat)
-        lng = float(c.lng)
-        cy = math.floor(lat * 111.0 / g_km)
-        cos_lat = max(0.1, math.cos(math.radians(lat)))
-        cx = math.floor(lng * 111.32 * cos_lat / g_km)
 
-        if (cy, cx) not in cells:
-            c_lat = ((cy + 0.5) * g_km) / 111.0
-            c_lng = ((cx + 0.5) * g_km) / (111.32 * cos_lat)
-            cells[(cy, cx)] = {
-                "lat": round(c_lat, 5),
-                "lng": round(c_lng, 5),
-                "count": 0,
-                "recent": 0,
-                "prior": 0,
-            }
+        for lat, lng, loc_lbl in coord_pairs:
+            cy = math.floor(lat * 111.0 / g_km)
+            cos_lat = max(0.1, math.cos(math.radians(lat)))
+            cx = math.floor(lng * 111.32 * cos_lat / g_km)
 
-        cell = cells[(cy, cx)]
-        cell["count"] += 1
-        dt = (c.occurred_at or c.created_at).astimezone(UTC)
-        if dt >= recent_start:
-            cell["recent"] += 1
-        elif dt >= prior_start:
-            cell["prior"] += 1
+            if (cy, cx) not in cells:
+                c_lat = ((cy + 0.5) * g_km) / 111.0
+                c_lng = ((cx + 0.5) * g_km) / (111.32 * cos_lat)
+                cells[(cy, cx)] = {
+                    "lat": round(c_lat, 5),
+                    "lng": round(c_lng, 5),
+                    "count": 0,
+                    "recent": 0,
+                    "prior": 0,
+                }
 
-        area_label = (c.location_text or f"{cell['lat']:.2f}, {cell['lng']:.2f}").strip()
-        area_counts[area_label]["count"] += 1
-        if dt >= recent_start:
-            area_counts[area_label]["recent"] += 1
-        elif dt >= prior_start:
-            area_counts[area_label]["prior"] += 1
+            cell = cells[(cy, cx)]
+            cell["count"] += 1
+            dt = (c.occurred_at or c.created_at).astimezone(UTC)
+            if dt >= recent_start:
+                cell["recent"] += 1
+            elif dt >= prior_start:
+                cell["prior"] += 1
 
-        pt: dict[str, Any] = {"lat": lat, "lng": lng, "category": c.category}
-        if current_user.role != "administrator":
-            pt["case_code"] = c.case_code
-            pt["title"] = c.title
-        points.append(pt)
+            area_label = (loc_lbl or f"{cell['lat']:.2f}, {cell['lng']:.2f}").strip()
+            area_counts[area_label]["count"] += 1
+            if dt >= recent_start:
+                area_counts[area_label]["recent"] += 1
+            elif dt >= prior_start:
+                area_counts[area_label]["prior"] += 1
+
+            pt: dict[str, Any] = {"lat": lat, "lng": lng, "category": c.category}
+            if current_user.role != "administrator":
+                pt["case_code"] = c.case_code
+                pt["title"] = c.title
+            points.append(pt)
 
     cells_out = []
     for cell in cells.values():

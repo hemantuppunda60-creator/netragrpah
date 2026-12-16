@@ -179,6 +179,18 @@ def get_public_config(current_user: CurrentUser, db: DbDep) -> dict[str, Any]:
     }
 
 
+@router.get("/options/{list_key}")
+def get_options_for_list(
+    list_key: str,
+    current_user: CurrentUser,
+    db: DbDep,
+) -> dict[str, Any]:
+    """Return active option items for a single list key."""
+    _ = current_user
+    options = get_all_active_options(db)
+    return {"items": options.get(list_key, [])}
+
+
 # ── Settings ──────────────────────────────────────────────────────────────────
 
 

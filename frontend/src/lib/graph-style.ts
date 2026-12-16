@@ -104,12 +104,22 @@ export function buildCytoscapeStyles(colourBy: 'community' | 'type' | 'status', 
         label: (ele: { data: (k: string) => unknown }) =>
           truncateLabel(String(ele.data('name') || ele.data('key') || '')),
         'font-size': 11,
+        'min-zoomed-font-size': 9,
         'text-valign': 'bottom',
         'text-margin-y': 5,
         color: '#E2E8F0',
+        'text-outline-width': 2,
+        'text-outline-color': '#0F172A',
         'text-background-color': '#0F172A',
         'text-background-opacity': 0.85,
         'text-background-padding': 2,
+      },
+    },
+    {
+      selector: 'node[attention >= 0.35], node[status = "suspect"], node[status = "accused"], node:selected, node.highlighted',
+      style: {
+        'min-zoomed-font-size': 0,
+        'z-index': 10,
       },
     },
     {
@@ -143,17 +153,28 @@ export function buildCytoscapeStyles(colourBy: 'community' | 'type' | 'status', 
         'target-arrow-shape': (ele: { data: (k: string) => unknown }) =>
           ele.data('directed') ? 'triangle' : 'none',
         'curve-style': 'bezier',
-        opacity: 0.85,
-        label: (ele: { data: (k: string) => unknown }) => {
-          const rel = String(ele.data('rel_type') ?? '').replace(/_/g, ' ')
-          return rel || ''
-        },
+        opacity: 0.55,
+        label: '',
         'font-size': 9,
-        color: '#CBD5E1',
+        color: '#E2E8F0',
         'text-background-color': '#0F172A',
-        'text-background-opacity': 0.8,
+        'text-background-opacity': 0.85,
         'text-background-padding': 2,
-        'text-rotation': 'autorotate',
+      },
+    },
+    {
+      selector: 'edge:selected, edge.highlighted',
+      style: {
+        opacity: 0.95,
+        'z-index': 10,
+        label: (ele: { data: (k: string) => unknown }) => {
+          const rel = String(ele.data('rel_type') ?? '')
+          if (rel === 'transferred_money') {
+            const amt = Number(ele.data('amount_sum') ?? 0)
+            return amt > 0 ? formatIndianShort(amt) : 'money'
+          }
+          return rel.replace(/_/g, ' ')
+        },
       },
     },
     {
@@ -168,10 +189,6 @@ export function buildCytoscapeStyles(colourBy: 'community' | 'type' | 'status', 
       style: {
         'line-color': '#F59E0B',
         'target-arrow-color': '#F59E0B',
-        label: (ele: { data: (k: string) => unknown }) => {
-          const amt = Number(ele.data('amount_sum') ?? 0)
-          return amt > 0 ? `money (${formatIndianShort(amt)})` : 'transferred money'
-        },
       },
     },
     {

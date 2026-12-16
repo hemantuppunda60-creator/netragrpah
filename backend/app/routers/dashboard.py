@@ -449,4 +449,18 @@ def get_widget_data(
             "generated_at": now_iso,
         }
 
+    if widget_key == "crime_types":
+        vis = db.scalars(visible_cases_query(db, current_user)).all()
+        if not vis:
+            return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
+        counts: dict[str, int] = {}
+        for c in vis:
+            cat = (c.category or "uncategorised").strip().lower()
+            counts[cat] = counts.get(cat, 0) + 1
+        items = [
+            {"key": k, "label": k.replace("_", " ").title(), "count": v}
+            for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        return {"state": "ok", "data": {"items": items}, "generated_at": now_iso}
+
     return {"state": "empty", "data": {}, "generated_at": now_iso}

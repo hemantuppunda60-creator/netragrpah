@@ -49,6 +49,22 @@ def next_case_code(db: Session) -> str:
     return f"NGPS/{year}/{int(val):04d}"
 
 
+def next_fir_number(db: Session, branch_code: str) -> str:
+    """Atomically increment per-branch FIR/reference counter."""
+    year = datetime.now(UTC).year
+    clean_code = (branch_code or "HQ").strip().upper()
+    key = f"fir_{clean_code}_{year}"
+    val = db.execute(
+        text("""
+            INSERT INTO counters (key, value) VALUES (:k, 1)
+            ON CONFLICT (key) DO UPDATE SET value = counters.value + 1
+            RETURNING value
+            """),
+        {"k": key},
+    ).scalar_one()
+    return f"{clean_code}/{year}/FIR-{int(val):04d}"
+
+
 def resolve_case_or_404(db: Session, case_ref: str, user: User) -> Case:
     """Resolve a case by UUID or case_code and enforce can_view_case."""
     case: Case | None = None
@@ -101,6 +117,10 @@ def create_case(db: Session, user: User, payload: dict[str, Any]) -> Case:
     if sharing_val not in ("private", "branch", "district", "state"):
         raise AppError(422, "VALIDATION_ERROR", "Invalid sharing_level.")
 
+    branch_obj = db.get(OrgUnit, branch_id)
+    branch_code = branch_obj.code if branch_obj else "HQ"
+    fir_val = (payload.get("fir_number") or "").strip() or next_fir_number(db, branch_code)
+
     case = Case(
         case_code=next_case_code(db),
         branch_id=branch_id,
@@ -110,7 +130,7 @@ def create_case(db: Session, user: User, payload: dict[str, Any]) -> Case:
         status=status_val,
         priority=str(payload.get("priority") or "medium"),
         sharing_level=sharing_val,
-        fir_number=payload.get("fir_number"),
+        fir_number=fir_val,
         occurred_at=payload.get("occurred_at"),
         location_text=payload.get("location_text"),
         lat=payload.get("lat"),
@@ -205,7 +225,7 @@ def update_case(db: Session, case: Case, user: User, payload: dict[str, Any]) ->
 
 
 def transition_case_status(db: Session, case: Case, user: User, new_status: str) -> Case:
-    opts = get_options(db, "case_status")
+    opts = get_options("case_status", db)
     valid_vals = {o["value"] for o in opts if o.get("is_active", True)}
     if valid_vals and new_status not in valid_vals:
         raise AppError(422, "VALIDATION_ERROR", f"Invalid status '{new_status}'.")

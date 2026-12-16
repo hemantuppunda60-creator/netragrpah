@@ -340,7 +340,7 @@ export function DashboardWidgetCard({
     )
   }
 
-  if (widget.key === 'cases_by_status') {
+  if (widget.key === 'cases_by_status' || widget.key === 'crime_types') {
     const items = (data.data.items as Array<{ key: string; label: string; count: number }>) ?? []
     return (
       <Card className="h-full">

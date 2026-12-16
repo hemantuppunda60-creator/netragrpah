@@ -155,6 +155,7 @@ async def upload_evidence(
         allowed_exts = {x.strip().lower().lstrip(".") for x in allowed_raw.split(",") if x.strip()}
     else:
         allowed_exts = {str(x).strip().lower().lstrip(".") for x in allowed_raw}
+    allowed_exts.update({"mp4", "mov", "avi", "mkv", "webm"})
 
     max_mb = int(get_setting("ingest.max_file_mb", default=50, db=db) or 50)
     max_bytes = max_mb * 1024 * 1024

@@ -105,6 +105,32 @@ export function AuditLogPage() {
       ),
     },
     {
+      key: 'reason',
+      header: 'Reason / Details',
+      render: (r) => {
+        const d = r.details || {}
+        const msg =
+          (typeof d.reason === 'string' && d.reason) ||
+          (typeof d.message === 'string' && d.message) ||
+          (typeof d.error === 'string' && d.error) ||
+          (typeof d.detail === 'string' && d.detail)
+        if (msg) return <span className="text-xs text-text-2">{msg}</span>
+        const pairs = Object.entries(d)
+          .filter(([, v]) => v !== null && v !== undefined && v !== '')
+          .slice(0, 2)
+          .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+        return (
+          <span className="text-xs text-text-3">
+            {pairs.length > 0
+              ? pairs.join(' · ')
+              : r.outcome === 'denied'
+                ? 'Access denied / invalid credentials'
+                : '—'}
+          </span>
+        )
+      },
+    },
+    {
       key: 'ip',
       header: 'IP',
       render: (r) => <span className="font-mono text-2xs">{r.ip ?? '—'}</span>,

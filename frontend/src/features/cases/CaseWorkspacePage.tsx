@@ -666,11 +666,16 @@ export function CaseWorkspacePage() {
                     onChange={(e) => setUploadDocType(e.target.value)}
                     className="h-8 rounded-md border border-border bg-bg px-2 text-xs text-text"
                   >
-                    <option value="complaint">Complaint</option>
+                    <option value="complaint">Complaint / FIR</option>
+                    <option value="chargesheet">Chargesheet / Court record</option>
                     <option value="statement">Statement</option>
-                    <option value="call_records">Call records</option>
+                    <option value="forensic_report">Forensic / DNA / Ballistic</option>
+                    <option value="call_records">Call records / Tower dump</option>
                     <option value="bank_statement">Bank statement</option>
-                    <option value="upi_statement">UPI statement</option>
+                    <option value="upi_statement">UPI / Wallet statement</option>
+                    <option value="fastag_toll">Vehicle / FASTag / Toll</option>
+                    <option value="cctv_footage">CCTV footage (Video)</option>
+                    <option value="social_media">Social media / Jail visitor</option>
                     <option value="image">Image</option>
                     <option value="other">Other</option>
                   </select>
@@ -917,9 +922,18 @@ export function CaseWorkspacePage() {
 
           <div className="flex-1 overflow-y-auto p-4 text-sm">
             {drawerTab === 'original' && (
-              <pre className="whitespace-pre-wrap rounded border border-border bg-surface-2 p-3 font-mono text-xs text-text">
-                {evDetail?.raw_document?.full_text || 'No extracted text available yet.'}
-              </pre>
+              <div>
+                {evDetail?.mime_type?.startsWith('video/') && selectedEvidenceId && (
+                  <video
+                    controls
+                    className="mb-3 max-h-72 w-full rounded border border-border bg-black"
+                    src={`/api/evidence/${selectedEvidenceId}/download`}
+                  />
+                )}
+                <pre className="whitespace-pre-wrap rounded border border-border bg-surface-2 p-3 font-mono text-xs text-text">
+                  {evDetail?.raw_document?.full_text || 'No extracted text available yet.'}
+                </pre>
+              </div>
             )}
             {drawerTab === 'extracted' && (
               <div className="space-y-4">

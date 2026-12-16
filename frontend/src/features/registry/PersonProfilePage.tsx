@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy } from 'lucide-react'
 import { api, HttpError } from '../../api/client'
@@ -62,6 +62,23 @@ export function PersonProfilePage() {
         `/persons/${personCode}/timeline`,
       ),
     enabled: Boolean(personCode) && tab === 'history',
+  })
+
+  const { data: personCasesData } = useQuery({
+    queryKey: ['person', personCode, 'cases'],
+    queryFn: () =>
+      api.get<{
+        items: Array<{
+          id: string
+          case_code: string
+          title: string
+          status: string
+          category: string | null
+          role_in_case: string | null
+        }>
+        restricted_count: number
+      }>(`/persons/${personCode}/cases`),
+    enabled: Boolean(personCode) && tab === 'cases',
   })
 
   const statusMutation = useMutation({
@@ -193,10 +210,39 @@ export function PersonProfilePage() {
       )}
 
       {tab === 'cases' && (
-        <EmptyState
-          title="No linked cases"
-          description="Cases linked to this person will appear here."
-        />
+        <div className="space-y-4">
+          {!personCasesData || (personCasesData.items.length === 0 && personCasesData.restricted_count === 0) ? (
+            <EmptyState
+              title="No linked cases"
+              description="Cases linked to this person will appear here."
+            />
+          ) : (
+            <Card>
+              <CardHeader title={`Linked cases (${personCasesData.items.length})`} />
+              <div className="divide-y divide-border text-xs">
+                {personCasesData.items.map((c) => (
+                  <div key={c.id} className="flex items-center justify-between py-2.5">
+                    <div>
+                      <Link to={`/cases/${c.id}`} className="font-medium text-accent hover:underline">
+                        {c.case_code} — {c.title}
+                      </Link>
+                      <div className="text-text-3">
+                        {c.category || 'Uncategorised'}
+                        {c.role_in_case ? ` · Role: ${c.role_in_case}` : ''}
+                      </div>
+                    </div>
+                    <Badge variant="neutral">{c.status}</Badge>
+                  </div>
+                ))}
+              </div>
+              {personCasesData.restricted_count > 0 && (
+                <p className="mt-3 text-xs text-text-3">
+                  Also linked to {personCasesData.restricted_count} restricted branch case(s).
+                </p>
+              )}
+            </Card>
+          )}
+        </div>
       )}
 
       {tab === 'history' && (

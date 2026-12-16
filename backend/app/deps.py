@@ -174,14 +174,27 @@ def require_permission(key: str):
 
 
 def get_client_ip(request: Request) -> str | None:
-    """Return the client IP if valid (e.g. None for Starlette 'testclient')."""
-    if request.client is None or not request.client.host:
-        return None
-    try:
-        ipaddress.ip_address(request.client.host)
-        return request.client.host
-    except ValueError:
-        return None
+    """Return the real client IP (supporting Cloudflare/Nginx forwarding headers)."""
+    candidates: list[str] = []
+    cf_ip = request.headers.get("cf-connecting-ip")
+    if cf_ip:
+        candidates.append(cf_ip.strip())
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        candidates.extend(part.strip() for part in xff.split(",") if part.strip())
+    x_real = request.headers.get("x-real-ip")
+    if x_real:
+        candidates.append(x_real.strip())
+    if request.client and request.client.host:
+        candidates.append(request.client.host.strip())
+
+    for cand in candidates:
+        try:
+            ipaddress.ip_address(cand)
+            return cand
+        except ValueError:
+            continue
+    return None
 
 
 def require_password_changed(user: CurrentUser) -> User:

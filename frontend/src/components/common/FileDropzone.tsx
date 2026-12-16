@@ -12,7 +12,7 @@ export interface FileDropzoneProps {
 }
 
 export function FileDropzone({
-  accept = ['pdf', 'docx', 'txt', 'csv', 'xlsx', 'json', 'jpg', 'jpeg', 'png', 'zip'],
+  accept = ['pdf', 'docx', 'txt', 'csv', 'xlsx', 'json', 'jpg', 'jpeg', 'png', 'mp4', 'mov', 'avi', 'mkv', 'webm', 'zip'],
   maxSizeMb = 25,
   files,
   onChange,

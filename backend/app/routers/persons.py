@@ -52,7 +52,11 @@ def _resolve_person(db: Session, person_ref: str) -> Person | None:
     return p
 
 
-def _load_person_identifiers(db: Session, person_id: uuid.UUID) -> list[dict[str, Any]]:
+def _load_person_identifiers(
+    db: Session,
+    person_id: uuid.UUID,
+    full_name: str | None = None,
+) -> list[dict[str, Any]]:
     rows = (
         db.execute(
             text("""
@@ -66,7 +70,58 @@ def _load_person_identifiers(db: Session, person_id: uuid.UUID) -> list[dict[str
         .mappings()
         .fetchall()
     )
-    return [dict(r) | {"id": str(r["id"])} for r in rows]
+    results = [dict(r) | {"id": str(r["id"])} for r in rows]
+    seen = {(r["kind"], r["normalized_value"]) for r in results}
+
+    # Also surface Phone / BankAccount / Vehicle / Email nodes linked to this person in Neo4j
+    try:
+        from app.neo.client import get_neo4j_driver
+
+        driver = get_neo4j_driver()
+        label_to_kind = {
+            "Phone": "phone",
+            "BankAccount": "bank_account",
+            "Vehicle": "vehicle",
+            "Email": "email",
+        }
+        with driver.session() as neo:
+            neo_rows = neo.run(
+                """
+                MATCH (p:Person)-[]-(n)
+                WHERE (p.person_id = $pid OR ($pname <> '' AND toLower(p.name) = toLower($pname)))
+                  AND any(lbl IN labels(n) WHERE lbl IN ['Phone', 'BankAccount', 'Vehicle', 'Email'])
+                RETURN DISTINCT labels(n) AS lbls, n.name AS name, n.key AS nkey
+                LIMIT 50
+                """,
+                pid=str(person_id),
+                pname=(full_name or "").strip(),
+            )
+            for rec in neo_rows:
+                lbls = rec.get("lbls") or []
+                kind = next((label_to_kind[l] for l in lbls if l in label_to_kind), None)
+                raw = (rec.get("name") or rec.get("nkey") or "").strip()
+                if not kind or not raw:
+                    continue
+                norm = normalise_identifier(kind, raw)
+                if (kind, norm) in seen:
+                    continue
+                seen.add((kind, norm))
+                results.append(
+                    {
+                        "id": f"graph:{kind}:{norm}",
+                        "kind": kind,
+                        "raw_value": raw,
+                        "normalized_value": norm,
+                        "label": "From case evidence",
+                        "source": "graph",
+                        "is_active": True,
+                        "created_at": None,
+                    }
+                )
+    except Exception:
+        pass
+
+    return results
 
 
 def _serialize_person(
@@ -97,7 +152,7 @@ def _serialize_person(
         )
         db.commit()
 
-    idents = _load_person_identifiers(db, person.id)
+    idents = _load_person_identifiers(db, person.id, person.full_name)
     base = {
         "id": str(person.id),
         "person_code": person.person_code,
@@ -662,19 +717,79 @@ def person_timeline(
         .mappings()
         .fetchall()
     )
-    return [dict(r) | {"ts": r["ts"].isoformat()} for r in rows]
+    items = [dict(r) | {"ts": r["ts"].isoformat()} for r in rows]
+
+    # Also include case-link events so newly resolved people show history immediately
+    from app.db.models.cases import Case, CasePerson
+    from app.db.models.user import User
+
+    cp_rows = (
+        db.query(CasePerson, Case, User)
+        .join(Case, Case.id == CasePerson.case_id)
+        .outerjoin(User, User.id == CasePerson.added_by)
+        .filter(CasePerson.person_id == person.id, Case.is_deleted.is_(False))
+        .order_by(CasePerson.added_at.desc())
+        .limit(50)
+        .all()
+    )
+    for cp, c, u in cp_rows:
+        ts = cp.added_at or person.created_at
+        items.append(
+            {
+                "id": f"case-link:{cp.id}",
+                "ts": ts.isoformat() if ts else "",
+                "officer_id": u.officer_id if u else "system",
+                "action": f"Linked to case {c.case_code} ({cp.role})",
+                "details": {"case_code": c.case_code, "title": c.title, "role": cp.role},
+            }
+        )
+    items.sort(key=lambda x: x["ts"] or "", reverse=True)
+    return items
 
 
 @router.get("/{person_ref}/cases")
 def person_cases(
     person_ref: str,
+    current_user: CurrentUser,
     _: Annotated[object, RegReadDep],
     db: DbDep,
 ) -> dict[str, Any]:
+    from app.core.scoping import can_view_case
+    from app.db.models.cases import Case, CasePerson
+
     person = _resolve_person(db, person_ref)
     if person is None:
         raise AppError(404, "NOT_FOUND", "Person not found.")
-    return {"items": [], "restricted_count": 0}
+
+    rows = (
+        db.query(CasePerson, Case)
+        .join(Case, Case.id == CasePerson.case_id)
+        .filter(CasePerson.person_id == person.id, Case.is_deleted.is_(False))
+        .order_by(Case.created_at.desc())
+        .all()
+    )
+    items: list[dict[str, Any]] = []
+    restricted_count = 0
+    seen_case_ids: set[str] = set()
+    for cp, c in rows:
+        cid = str(c.id)
+        if cid in seen_case_ids:
+            continue
+        seen_case_ids.add(cid)
+        if can_view_case(db, current_user, c):
+            items.append(
+                {
+                    "id": cid,
+                    "case_code": c.case_code,
+                    "title": c.title,
+                    "status": c.status,
+                    "category": c.category,
+                    "role_in_case": cp.role,
+                }
+            )
+        else:
+            restricted_count += 1
+    return {"items": items, "restricted_count": restricted_count}
 
 
 @router.get("/{person_ref}/relations")

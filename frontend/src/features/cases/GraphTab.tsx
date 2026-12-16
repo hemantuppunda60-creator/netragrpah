@@ -103,12 +103,13 @@ export function GraphTab({ caseId }: { caseId: string }) {
   const [showLegend, setShowLegend] = React.useState(true)
   const [hiddenTypes, setHiddenTypes] = React.useState<Set<string>>(new Set())
   const [showPredicted, setShowPredicted] = React.useState(false)
+  const [hideNoise, setHideNoise] = React.useState(true)
   const [focusDepth, setFocusDepth] = React.useState<number | null>(null)
   const [pathTarget, setPathTarget] = React.useState<string>('')
   const [pathSummary, setPathSummary] = React.useState<string | null>(null)
 
   const graphQuery = useQuery({
-    queryKey: ['graph', caseId, minStrength, showPredicted, focusDepth, selectedKey],
+    queryKey: ['graph', caseId, minStrength, showPredicted, focusDepth, focusDepth ? selectedKey : null],
     queryFn: () => {
       const params = new URLSearchParams()
       params.set('min_weight', String(minStrength))
@@ -131,11 +132,77 @@ export function GraphTab({ caseId }: { caseId: string }) {
     enabled: Boolean(caseId && selectedKey),
   })
 
+  const insightsQuery = useQuery({
+    queryKey: ['insights', caseId, 'summary-for-graph'],
+    queryFn: async () => {
+      const [attention, predictions, flags] = await Promise.all([
+        api.get<
+          Array<{
+            key: string
+            type: string
+            name: string
+            attention: number
+            community: number
+            reasons: string[]
+            components?: { pagerank: number; betweenness: number; degree: number }
+          }>
+        >(`/cases/${caseId}/attention`).catch(() => []),
+        api.get<
+          Array<{
+            id: string
+            src: { key: string; name: string }
+            dst: { key: string; name: string }
+            score: number
+            state: string
+          }>
+        >(`/cases/${caseId}/predictions`).catch(() => []),
+        api.get<
+          Array<{ id: string; kind: string; subject: { key: string; label: string }; reason: string }>
+        >(`/cases/${caseId}/flags`).catch(() => []),
+      ])
+      return { attention, predictions, flags }
+    },
+    enabled: Boolean(caseId),
+  })
+
+  const NOISE_LABELS = React.useMemo(
+    () =>
+      new Set([
+        'statement',
+        'device seized',
+        'extracted contacts',
+        'suspect interrogation',
+        'jail visitor log',
+        'social media handle',
+        'linked vehicle',
+        'registered owner',
+        'vehicle reg',
+        'linked accounts',
+        'linked bank account',
+        'video evidence',
+        'ballistic check',
+        'surathkal checkpoint',
+        'nelamangala toll plaza',
+        'state cyber intelligence',
+        'demo chief metropolitan',
+        'karnataka demo case',
+        'karnataka full investigation',
+        'suspect contact',
+        'bengaluru case',
+      ]),
+    [],
+  )
+
   const nodes = React.useMemo(() => {
-    const raw = graphQuery.data?.nodes ?? []
+    let raw = graphQuery.data?.nodes ?? []
+    if (hideNoise) {
+      raw = raw.filter(
+        (n) => !(n.type === 'Person' && !n.resolved && NOISE_LABELS.has(n.name.trim().toLowerCase())),
+      )
+    }
     if (hiddenTypes.size === 0) return raw
     return raw.filter((n) => !hiddenTypes.has(n.type))
-  }, [graphQuery.data, hiddenTypes])
+  }, [graphQuery.data, hiddenTypes, hideNoise, NOISE_LABELS])
 
   const edges = React.useMemo(() => {
     const visibleKeys = new Set(nodes.map((n) => n.key))
@@ -162,9 +229,16 @@ export function GraphTab({ caseId }: { caseId: string }) {
           name: 'fcose',
           quality: 'default',
           randomize: !incremental,
-          nodeSeparation: 90,
+          nodeDimensionsIncludeLabels: true,
+          nodeRepulsion: 14000,
+          idealEdgeLength: 140,
+          nodeSeparation: 130,
+          packComponents: true,
+          tilingPaddingVertical: 30,
+          tilingPaddingHorizontal: 30,
+          gravity: 0.35,
           animate: true,
-          animationDuration: 400,
+          animationDuration: 600,
         } as cytoscape.LayoutOptions).run()
       }
     },
@@ -182,10 +256,41 @@ export function GraphTab({ caseId }: { caseId: string }) {
           elements: [],
           style: buildCytoscapeStyles(colourBy, sizeBy) as cytoscape.StylesheetStyle[],
           wheelSensitivity: 0.25,
+          hideEdgesOnViewport: true,
+          textureOnViewport: true,
         })
+        const applyHighlight = (target: cytoscape.NodeSingular | null) => {
+          const cy = cyRef.current
+          if (!cy) return
+          cy.elements().removeClass('dimmed highlighted')
+          if (!target) return
+          const hood = target.closedNeighborhood()
+          cy.elements().not(hood).addClass('dimmed')
+          hood.addClass('highlighted')
+        }
         cyRef.current.on('tap', 'node', (evt) => {
           setSelectedEdge(null)
-          setSelectedKey(evt.target.id())
+          const node = evt.target as cytoscape.NodeSingular
+          setSelectedKey(node.id())
+          applyHighlight(node)
+        })
+        cyRef.current.on('dbltap', 'node', (evt) => {
+          const cy = cyRef.current
+          const node = evt.target as cytoscape.NodeSingular
+          if (!cy) return
+          cy.animate({ fit: { eles: node.closedNeighborhood(), padding: 60 } }, { duration: 300 })
+        })
+        cyRef.current.on('mouseover', 'node', (evt) => {
+          applyHighlight(evt.target as cytoscape.NodeSingular)
+        })
+        cyRef.current.on('mouseout', 'node', () => {
+          const cy = cyRef.current
+          if (!cy) return
+          const sel = cy.nodes(':selected').first()
+          applyHighlight(sel.length ? (sel as cytoscape.NodeSingular) : null)
+        })
+        cyRef.current.on('dragfree', 'node', (evt) => {
+          ;(evt.target as cytoscape.NodeSingular).lock()
         })
         cyRef.current.on('tap', 'edge', (evt) => {
           setSelectedEdge(evt.target.data() as GraphEdge)
@@ -194,6 +299,7 @@ export function GraphTab({ caseId }: { caseId: string }) {
           if (evt.target === cyRef.current) {
             setSelectedKey(null)
             setSelectedEdge(null)
+            applyHighlight(null)
           }
         })
       } catch {
@@ -299,9 +405,38 @@ export function GraphTab({ caseId }: { caseId: string }) {
 
   const allTypes = Array.from(new Set((graphQuery.data?.nodes ?? []).map((n) => n.type)))
   const dossier = dossierQuery.data
+  const attentionList = insightsQuery.data?.attention ?? []
+  const communityCount = new Set(nodes.map((n) => n.community).filter((c) => c >= 0)).size
+  const flagList = insightsQuery.data?.flags ?? []
+  const predictionList = insightsQuery.data?.predictions ?? []
+  const selectedAttention = attentionList.find((a) => a.key === selectedKey)
 
   return (
     <div className="space-y-3">
+      {/* Top KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="rounded-md border border-border bg-surface px-3 py-2.5">
+          <div className="text-2xs uppercase tracking-wide text-text-3">Entities</div>
+          <div className="mt-1 text-xl font-bold text-[#38BDF8]">{nodes.length}</div>
+        </div>
+        <div className="rounded-md border border-border bg-surface px-3 py-2.5">
+          <div className="text-2xs uppercase tracking-wide text-text-3">Connections</div>
+          <div className="mt-1 text-xl font-bold text-[#38BDF8]">{edges.length}</div>
+        </div>
+        <div className="rounded-md border border-border bg-surface px-3 py-2.5">
+          <div className="text-2xs uppercase tracking-wide text-text-3">Communities</div>
+          <div className="mt-1 text-xl font-bold text-[#22C55E]">{communityCount}</div>
+        </div>
+        <div className="rounded-md border border-border bg-surface px-3 py-2.5">
+          <div className="text-2xs uppercase tracking-wide text-text-3">Flagged alerts</div>
+          <div className="mt-1 text-xl font-bold text-[#F59E0B]">{flagList.length}</div>
+        </div>
+        <div className="rounded-md border border-border bg-surface px-3 py-2.5">
+          <div className="text-2xs uppercase tracking-wide text-text-3">Predicted links</div>
+          <div className="mt-1 text-xl font-bold text-[#A855F7]">{predictionList.length}</div>
+        </div>
+      </div>
+
       {/* 48px Toolbar */}
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface px-3 py-2">
         <div className="relative w-52">
@@ -378,6 +513,18 @@ export function GraphTab({ caseId }: { caseId: string }) {
           }`}
         >
           Predicted
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setHideNoise(!hideNoise)}
+          className={`h-8 rounded border px-2.5 text-xs font-medium ${
+            hideNoise
+              ? 'border-accent bg-accent-soft text-accent'
+              : 'border-border bg-bg text-text-2'
+          }`}
+        >
+          Hide noise
         </button>
 
         {selectedKey && (
@@ -642,6 +789,54 @@ export function GraphTab({ caseId }: { caseId: string }) {
                   ]}
                 />
 
+                {selectedAttention?.components && (
+                  <div className="space-y-2 rounded border border-border bg-surface-2 p-2.5 text-xs">
+                    <div>
+                      <div className="flex justify-between text-text-2">
+                        <span>Betweenness</span>
+                        <span className="font-mono text-text">
+                          {selectedAttention.components.betweenness.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-border">
+                        <div
+                          className="h-full bg-[#38BDF8]"
+                          style={{
+                            width: `${Math.min(100, Math.round(selectedAttention.components.betweenness * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-text-2">
+                        <span>PageRank</span>
+                        <span className="font-mono text-text">
+                          {selectedAttention.components.pagerank.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-border">
+                        <div
+                          className="h-full bg-[#22C55E]"
+                          style={{
+                            width: `${Math.min(100, Math.round(selectedAttention.components.pagerank * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {selectedAttention && selectedAttention.reasons.length > 0 && (
+                  <div className="rounded border border-border bg-surface-2 p-2.5 text-xs">
+                    <div className="font-semibold uppercase text-text-3">Why flagged</div>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-text-2">
+                      {selectedAttention.reasons.map((r, i) => (
+                        <li key={i}>{r}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 {dossier.other_cases.visible.length + dossier.other_cases.restricted_count > 0 && (
                   <div className="rounded border border-border bg-surface-2 p-2.5 text-xs">
                     <div className="font-semibold text-text">Cross-case</div>
@@ -701,6 +896,119 @@ export function GraphTab({ caseId }: { caseId: string }) {
             )}
           </div>
         )}
+      </div>
+
+      {/* Bottom Executive Summary Cards */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-md border border-border bg-surface p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[#38BDF8]">
+            Top key members
+          </h3>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border text-text-3">
+                  <th className="py-1.5 pr-2">#</th>
+                  <th className="py-1.5 pr-2">Name</th>
+                  <th className="py-1.5 pr-2">Type</th>
+                  <th className="py-1.5 pr-2">Betweenness</th>
+                  <th className="py-1.5 pr-2">PageRank</th>
+                  <th className="py-1.5">Risk</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {(attentionList.length > 0
+                  ? attentionList.slice(0, 6).map((a) => ({
+                      key: a.key,
+                      name: a.name,
+                      type: a.type,
+                      betweenness: a.components?.betweenness ?? 0,
+                      pagerank: a.components?.pagerank ?? 0,
+                      attention: a.attention,
+                    }))
+                  : [...nodes]
+                      .sort((a, b) => b.attention - a.attention)
+                      .slice(0, 6)
+                      .map((n) => ({
+                        key: n.key,
+                        name: n.name,
+                        type: n.type,
+                        betweenness: 0,
+                        pagerank: 0,
+                        attention: n.attention,
+                      }))
+                ).map((row, idx) => (
+                  <tr
+                    key={row.key}
+                    onClick={() => setSelectedKey(row.key)}
+                    className="cursor-pointer hover:bg-surface-2"
+                  >
+                    <td className="py-2 pr-2 font-mono text-text-3">{idx + 1}</td>
+                    <td className="py-2 pr-2 font-medium text-text">{row.name}</td>
+                    <td className="py-2 pr-2 text-text-2">{row.type}</td>
+                    <td className="py-2 pr-2 font-mono text-text-2">
+                      {row.betweenness.toFixed(2)}
+                    </td>
+                    <td className="py-2 pr-2 font-mono text-text-2">
+                      {row.pagerank.toFixed(2)}
+                    </td>
+                    <td className="py-2">
+                      <Badge
+                        variant={
+                          row.attention >= 0.4
+                            ? 'danger'
+                            : row.attention >= 0.2
+                              ? 'warning'
+                              : 'neutral'
+                        }
+                      >
+                        {row.attention >= 0.4 ? 'High' : row.attention >= 0.2 ? 'Medium' : 'Low'}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="rounded-md border border-border bg-surface p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[#38BDF8]">
+            Alerts &amp; predicted links
+          </h3>
+          <div className="mt-3 space-y-2 text-xs">
+            {flagList.slice(0, 4).map((f) => (
+              <div
+                key={f.id}
+                className="flex items-start gap-2 rounded border border-border bg-surface-2 px-2.5 py-2"
+              >
+                <Badge variant="danger">High</Badge>
+                <div className="text-text-2">
+                  <span className="font-medium text-text">{f.subject.label}:</span> {f.reason}
+                </div>
+              </div>
+            ))}
+            {predictionList.slice(0, 4).map((p) => (
+              <div
+                key={p.id}
+                className="flex items-start gap-2 rounded border border-border bg-surface-2 px-2.5 py-2"
+              >
+                <Badge variant="warning">Predicted</Badge>
+                <div className="text-text-2">
+                  <span className="font-medium text-text">
+                    {p.src.name} ↔ {p.dst.name}
+                  </span>{' '}
+                  ({Math.round(p.score * 100)}%)
+                </div>
+              </div>
+            ))}
+            {flagList.length === 0 && predictionList.length === 0 && (
+              <p className="text-text-3">
+                Click <strong>Re-run analysis</strong> above to compute flagged patterns and predicted links.
+              </p>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   )

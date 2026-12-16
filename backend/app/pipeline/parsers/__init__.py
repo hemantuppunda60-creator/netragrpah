@@ -38,6 +38,19 @@ def parse_evidence_file(
             return parse_text_file(path)
         if ext in (".jpg", ".jpeg", ".png"):
             return parse_image_file(path, ocr_enabled=ocr_enabled, tesseract_langs=tesseract_langs)
+        if ext in (".mp4", ".mov", ".avi", ".mkv", ".webm"):
+            size_bytes = path.stat().st_size if path.exists() else 0
+            label_desc = file_label or doc_type or "cctv_footage"
+            return {
+                "pages": [
+                    {
+                        "page": 1,
+                        "text": f"CCTV Video Evidence: {filename} ({label_desc}), size={size_bytes} bytes.",
+                    }
+                ],
+                "row_count": 0,
+                "tables": [],
+            }
         if ext in (".csv", ".xlsx", ".xls", ".json"):
             return parse_tabular_file(
                 path,

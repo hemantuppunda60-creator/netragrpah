@@ -677,7 +677,7 @@ def get_case_graph_timeline(
                 "id": str(c.id),
                 "lane": "calls",
                 "ts": c.started_at,
-                "label": f"{c.caller_phone} -> {c.receiver_phone} ({c.duration_seconds or 0}s)",
+                "label": f"{c.caller} -> {c.receiver} ({c.duration_seconds or 0}s)",
                 "evidence_id": str(c.evidence_id) if c.evidence_id else None,
             }
         )

@@ -204,7 +204,7 @@ def _choose_target(
         raise TabularParseError(UNRECOGNISED_MSG)
 
     # Auto-detect for 'other' or generic types
-    for candidate in ("call_records", "bank_statement"):
+    for candidate in ("call_records", "bank_statement", "criminal_record_sheet"):
         try:
             return _choose_target(headers, candidate)
         except TabularParseError:
@@ -214,7 +214,7 @@ def _choose_target(
     if "kind" in loc_m and "lat" in loc_m and "lng" in loc_m:
         return "location_events", loc_m, loc_s
 
-    raise TabularParseError(UNRECOGNISED_MSG)
+    return "generic_table", {}, {}
 
 
 def _iter_chunks(
