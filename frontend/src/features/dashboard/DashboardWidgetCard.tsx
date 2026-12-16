@@ -265,7 +265,7 @@ export function DashboardWidgetCard({
         <ul className="divide-y divide-border text-xs">
           {items.map((c) => (
             <li key={c.id} className="flex items-center justify-between py-2">
-              <Link to={`/cases/${encodeURIComponent(c.case_code)}`} className="font-medium text-accent hover:underline">
+              <Link to={`/cases/${c.id}`} className="font-medium text-accent hover:underline">
                 {c.case_code} — {c.title}
               </Link>
               <Badge variant="neutral">{c.status}</Badge>

@@ -165,6 +165,16 @@ def create_case_endpoint(
     return serialize_case_summary(db, case, current_user)
 
 
+@router.get("/lookup", dependencies=[require_permission(CASE_READ)])
+def lookup_case_endpoint(
+    code: str,
+    current_user: CurrentUser,
+    db: DbDep,
+) -> dict[str, Any]:
+    case = resolve_case_or_404(db, code, current_user)
+    return serialize_case_summary(db, case, current_user)
+
+
 @router.get("/{case_id}", dependencies=[require_permission(CASE_READ)])
 def get_case_endpoint(
     case_id: str,

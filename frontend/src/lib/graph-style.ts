@@ -24,12 +24,12 @@ export const NODE_SHAPES: Record<string, string> = {
 }
 
 export const TYPE_COLORS: Record<string, string> = {
-  Person: '#4E79A7',
-  Phone: '#59A14F',
-  BankAccount: '#F28E2B',
-  Vehicle: '#76B7B2',
-  Email: '#B07AA1',
-  Location: '#EDC948',
+  Person: '#22C55E',
+  Phone: '#38BDF8',
+  BankAccount: '#F59E0B',
+  Vehicle: '#A855F7',
+  Email: '#EC4899',
+  Location: '#14B8A6',
   Organization: '#9C755F',
 }
 
@@ -64,9 +64,18 @@ export function buildCytoscapeStyles(colourBy: 'community' | 'type' | 'status', 
       style: {
         shape: (ele: { data: (k: string) => string }) => NODE_SHAPES[ele.data('type')] ?? 'ellipse',
         'background-color': (ele: { data: (k: string) => unknown }) => {
-          if (colourBy === 'type') return TYPE_COLORS[String(ele.data('type'))] ?? '#98A2B3'
+          const typ = String(ele.data('type') ?? '')
+          const status = String(ele.data('status') || 'recorded').toLowerCase()
+          const att = Number(ele.data('attention') ?? 0)
+          if (colourBy === 'type') {
+            if (typ === 'Person' && (status === 'suspect' || status === 'accused' || status === 'convicted' || att >= 0.4)) {
+              return '#EF4444'
+            }
+            return TYPE_COLORS[typ] ?? '#98A2B3'
+          }
           if (colourBy === 'status') {
-            return STATUS_BORDER_COLORS[String(ele.data('status') || 'recorded')] ?? '#98A2B3'
+            if (status === 'suspect' || status === 'accused' || status === 'convicted') return '#EF4444'
+            return '#22C55E'
           }
           return communityColor(Number(ele.data('community') ?? -1))
         },
@@ -93,11 +102,14 @@ export function buildCytoscapeStyles(colourBy: 'community' | 'type' | 'status', 
         'border-style': (ele: { data: (k: string) => unknown }) =>
           ele.data('resolved') === false ? 'dashed' : 'solid',
         label: (ele: { data: (k: string) => unknown }) =>
-          truncateLabel(String(ele.data('name') ?? '')),
-        'font-size': 12,
+          truncateLabel(String(ele.data('name') || ele.data('key') || '')),
+        'font-size': 11,
         'text-valign': 'bottom',
-        'text-margin-y': 4,
-        color: '#344054',
+        'text-margin-y': 5,
+        color: '#E2E8F0',
+        'text-background-color': '#0F172A',
+        'text-background-opacity': 0.85,
+        'text-background-padding': 2,
       },
     },
     {
@@ -125,24 +137,40 @@ export function buildCytoscapeStyles(colourBy: 'community' | 'type' | 'status', 
       selector: 'edge',
       style: {
         width: (ele: { data: (k: string) => unknown }) =>
-          Math.min(6, 1 + Math.log2(Math.max(1, Number(ele.data('weight') ?? 1)))),
-        'line-color': '#667085',
-        'target-arrow-color': '#667085',
+          Math.min(6, 1.5 + Math.log2(Math.max(1, Number(ele.data('weight') ?? 1)))),
+        'line-color': '#64748B',
+        'target-arrow-color': '#64748B',
         'target-arrow-shape': (ele: { data: (k: string) => unknown }) =>
           ele.data('directed') ? 'triangle' : 'none',
         'curve-style': 'bezier',
-        opacity: 0.75,
-        'font-size': 10,
+        opacity: 0.85,
+        label: (ele: { data: (k: string) => unknown }) => {
+          const rel = String(ele.data('rel_type') ?? '').replace(/_/g, ' ')
+          return rel || ''
+        },
+        'font-size': 9,
+        color: '#CBD5E1',
+        'text-background-color': '#0F172A',
+        'text-background-opacity': 0.8,
+        'text-background-padding': 2,
+        'text-rotation': 'autorotate',
+      },
+    },
+    {
+      selector: 'edge[rel_type = "called"]',
+      style: {
+        'line-color': '#38BDF8',
+        'target-arrow-color': '#38BDF8',
       },
     },
     {
       selector: 'edge[rel_type = "transferred_money"]',
       style: {
-        'line-color': '#16A34A',
-        'target-arrow-color': '#16A34A',
+        'line-color': '#F59E0B',
+        'target-arrow-color': '#F59E0B',
         label: (ele: { data: (k: string) => unknown }) => {
           const amt = Number(ele.data('amount_sum') ?? 0)
-          return amt > 0 ? formatIndianShort(amt) : ''
+          return amt > 0 ? `money (${formatIndianShort(amt)})` : 'transferred money'
         },
       },
     },

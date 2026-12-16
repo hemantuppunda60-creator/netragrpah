@@ -715,7 +715,7 @@ def get_case_graph_timeline(
                 "id": str(ev.id),
                 "lane": "documents",
                 "ts": ev.uploaded_at,
-                "label": ev.title or ev.original_filename,
+                "label": ev.label or ev.original_filename,
                 "evidence_id": str(ev.id),
             }
         )

@@ -116,6 +116,7 @@ def run_ingest_evidence(db: Session, evidence_id: str) -> dict[str, Any]:
                 Evidence.id != ev.id,
                 Evidence.is_deleted.is_(False),
                 Evidence.ingest_status == "done",
+                Evidence.size_bytes > 0,
             )
         )
         .first()

@@ -85,6 +85,12 @@ export function ImportWizardPage() {
 
   const currentTypeInfo = recordTypes?.find((r) => r.record_type === recordType)
 
+  React.useEffect(() => {
+    if (recordTypes && recordTypes.length > 0 && !recordTypes.some((r) => r.record_type === recordType)) {
+      setRecordType(recordTypes[0].record_type)
+    }
+  }, [recordTypes, recordType])
+
   const uploadMutation = useMutation({
     mutationFn: async () => {
       const fd = new FormData()
@@ -332,8 +338,22 @@ export function ImportWizardPage() {
             </Badge>
           </div>
           <div className="flex flex-wrap gap-3 pt-2">
-            <Link to="/registry">
-              <Button>View people in registry</Button>
+            <Link
+              to={
+                recordType === 'org_units'
+                  ? '/admin/org'
+                  : recordType === 'users'
+                    ? '/admin/users'
+                    : '/registry'
+              }
+            >
+              <Button>
+                {recordType === 'org_units'
+                  ? 'View organisation'
+                  : recordType === 'users'
+                    ? 'View users'
+                    : 'View people in registry'}
+              </Button>
             </Link>
             {runResult.error_rows > 0 && job && (
               <Button

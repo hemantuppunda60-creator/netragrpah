@@ -56,7 +56,7 @@ export function CreateCasePage() {
       api.post<{ id: string; case_code: string }>('/cases', body),
     onSuccess: (created) => {
       pushToast({ variant: 'success', title: `Case ${created.case_code} created` })
-      navigate(`/cases/${encodeURIComponent(created.case_code)}?banner=add_evidence`)
+      navigate(`/cases/${created.id}?banner=add_evidence`)
     },
     onError: (err: unknown) => {
       pushToast({

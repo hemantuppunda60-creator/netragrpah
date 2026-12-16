@@ -14,11 +14,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { api } from '../../api/client'
-import {
-  buildCytoscapeStyles,
-  COMMUNITY_PALETTE,
-  NODE_SHAPES,
-} from '../../lib/graph-style'
+import { buildCytoscapeStyles } from '../../lib/graph-style'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
@@ -97,14 +93,14 @@ export function GraphTab({ caseId }: { caseId: string }) {
   const cyRef = React.useRef<cytoscape.Core | null>(null)
 
   const [viewMode, setViewMode] = React.useState<'graph' | 'list'>('graph')
-  const [colourBy, setColourBy] = React.useState<'community' | 'type' | 'status'>('community')
+  const [colourBy, setColourBy] = React.useState<'community' | 'type' | 'status'>('type')
   const [sizeBy, setSizeBy] = React.useState<'attention' | 'degree' | 'fixed'>('attention')
   const [layoutKind, setLayoutKind] = React.useState<'fcose' | 'circle' | 'breadthfirst'>('fcose')
   const [minStrength, setMinStrength] = React.useState(0)
   const [searchTerm, setSearchTerm] = React.useState('')
   const [selectedKey, setSelectedKey] = React.useState<string | null>(null)
   const [selectedEdge, setSelectedEdge] = React.useState<GraphEdge | null>(null)
-  const [showLegend, setShowLegend] = React.useState(false)
+  const [showLegend, setShowLegend] = React.useState(true)
   const [hiddenTypes, setHiddenTypes] = React.useState<Set<string>>(new Set())
   const [showPredicted, setShowPredicted] = React.useState(false)
   const [focusDepth, setFocusDepth] = React.useState<number | null>(null)
@@ -175,14 +171,16 @@ export function GraphTab({ caseId }: { caseId: string }) {
     [selectedKey],
   )
 
+  const hasNodes = nodes.length > 0
+
   React.useEffect(() => {
-    if (viewMode !== 'graph' || !containerRef.current || nodes.length === 0) return
+    if (viewMode !== 'graph' || !containerRef.current || !hasNodes) return
     if (!cyRef.current) {
       try {
         cyRef.current = cytoscape({
           container: containerRef.current,
           elements: [],
-          style: [],
+          style: buildCytoscapeStyles(colourBy, sizeBy) as cytoscape.StylesheetStyle[],
           wheelSensitivity: 0.25,
         })
         cyRef.current.on('tap', 'node', (evt) => {
@@ -206,7 +204,8 @@ export function GraphTab({ caseId }: { caseId: string }) {
       cyRef.current?.destroy()
       cyRef.current = null
     }
-  }, [viewMode, nodes.length])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, hasNodes])
 
   React.useEffect(() => {
     const cy = cyRef.current
@@ -529,21 +528,29 @@ export function GraphTab({ caseId }: { caseId: string }) {
                 {showLegend ? 'Hide legend' : 'Legend'}
               </button>
               {showLegend && (
-                <div className="mt-2 space-y-1 text-text-2">
-                  {Object.entries(NODE_SHAPES).map(([t, shape]) => (
-                    <div key={t} className="flex items-center gap-2">
-                      <span className="font-mono text-2xs">{shape}</span>
-                      <span>{t}</span>
-                    </div>
-                  ))}
-                  <div className="flex items-center gap-1 pt-1">
-                    {COMMUNITY_PALETTE.slice(0, 5).map((col) => (
-                      <span
-                        key={col}
-                        className="inline-block h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: col }}
-                      />
-                    ))}
+                <div className="mt-2 space-y-1.5 text-text-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#EF4444]" />
+                    <span>Suspect / High-risk person</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#22C55E]" />
+                    <span>Person / Witness (normal)</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#38BDF8]" />
+                    <span>Phone</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#F59E0B]" />
+                    <span>Bank account</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#A855F7]" />
+                    <span>Vehicle</span>
+                  </div>
+                  <div className="border-t border-border pt-1 text-2xs text-text-3">
+                    Lines: <span className="text-[#38BDF8]">called</span> · <span className="text-[#F59E0B]">money</span> · <span className="text-[#2563EB]">dashed = predicted</span>
                   </div>
                 </div>
               )}

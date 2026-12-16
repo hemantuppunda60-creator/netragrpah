@@ -114,7 +114,7 @@ export function AlertsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 {a.can_open && a.matched_case ? (
                   <Link
-                    to={`/cases/${encodeURIComponent(a.matched_case.case_code)}`}
+                    to={`/cases/${a.matched_case.id}`}
                     className="text-xs font-medium text-accent hover:underline"
                   >
                     Open {a.matched_case.case_code}

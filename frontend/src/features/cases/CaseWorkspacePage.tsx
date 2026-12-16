@@ -133,7 +133,10 @@ export function CaseWorkspacePage() {
 
   const caseQuery = useQuery({
     queryKey: ['case', decodedCode],
-    queryFn: () => api.get<CaseDetail>(`/cases/${encodeURIComponent(decodedCode)}`),
+    queryFn: () =>
+      decodedCode.includes('/')
+        ? api.get<CaseDetail>(`/cases/lookup?code=${encodeURIComponent(decodedCode)}`)
+        : api.get<CaseDetail>(`/cases/${encodeURIComponent(decodedCode)}`),
     enabled: Boolean(decodedCode),
   })
 

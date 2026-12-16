@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import mimetypes
 import re
 import uuid
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -160,15 +162,12 @@ async def upload_evidence(
     items: list[dict[str, Any]] = []
     warnings: list[str] = []
 
+    expanded_entries: list[tuple[str, bytes, str, str | None]] = []
+
     for idx, f in enumerate(files):
         raw_name = f.filename or "upload.bin"
         ext = Path(raw_name).suffix.lower().lstrip(".")
-        if allowed_exts and ext not in allowed_exts:
-            raise AppError(
-                422,
-                "UNSUPPORTED_TYPE",
-                f"File type '.{ext}' is not allowed.",
-            )
+        label_val = labels[idx] if labels and idx < len(labels) else None
         data = await f.read()
         if len(data) > max_bytes:
             raise AppError(
@@ -177,14 +176,53 @@ async def upload_evidence(
                 f"File '{raw_name}' exceeds {max_mb} MB limit.",
             )
 
+        if ext == "zip":
+            try:
+                zf = zipfile.ZipFile(io.BytesIO(data))
+            except zipfile.BadZipFile as exc:
+                raise AppError(422, "INVALID_ZIP", f"'{raw_name}' is not a valid ZIP archive.") from exc
+            total_uncompressed = 0
+            max_uncompressed = max_bytes * 5
+            with zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    inner_name = Path(info.filename).name
+                    if not inner_name or info.filename.startswith("__MACOSX/") or inner_name.startswith("._"):
+                        continue
+                    inner_ext = Path(inner_name).suffix.lower().lstrip(".")
+                    if allowed_exts and inner_ext not in allowed_exts:
+                        warnings.append(
+                            f"Skipped '{info.filename}' inside '{raw_name}': unsupported type '.{inner_ext}'."
+                        )
+                        continue
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > max_uncompressed:
+                        raise AppError(
+                            413,
+                            "FILE_TOO_LARGE",
+                            f"Uncompressed contents of '{raw_name}' exceed {max_mb * 5} MB limit.",
+                        )
+                    entry_bytes = zf.read(info.filename)
+                    entry_mime = mimetypes.guess_type(inner_name)[0] or "application/octet-stream"
+                    expanded_entries.append((inner_name, entry_bytes, entry_mime, label_val))
+            continue
+
+        if allowed_exts and ext not in allowed_exts:
+            raise AppError(
+                422,
+                "UNSUPPORTED_TYPE",
+                f"File type '.{ext}' is not allowed.",
+            )
+        expanded_entries.append((raw_name, data, f.content_type or "application/octet-stream", label_val))
+
+    for raw_name, data, mime, label_val in expanded_entries:
         sha = hashlib.sha256(data).hexdigest()
         ev_id = uuid.uuid4()
         safe = _safe_filename(raw_name)
         object_key = f"evidence/{case.id}/{ev_id}/{safe}"
-        mime = f.content_type or "application/octet-stream"
         _store_evidence_bytes(object_key, data, mime)
 
-        label_val = labels[idx] if labels and idx < len(labels) else None
         ev = Evidence(
             id=ev_id,
             case_id=case.id,

@@ -12,7 +12,7 @@ export interface FileDropzoneProps {
 }
 
 export function FileDropzone({
-  accept = ['pdf', 'docx', 'txt', 'csv', 'xlsx', 'json', 'jpg', 'jpeg', 'png'],
+  accept = ['pdf', 'docx', 'txt', 'csv', 'xlsx', 'json', 'jpg', 'jpeg', 'png', 'zip'],
   maxSizeMb = 25,
   files,
   onChange,
@@ -69,7 +69,10 @@ export function FileDropzone({
           type="file"
           multiple={multiple}
           accept={accept.map((ext) => `.${ext}`).join(',')}
-          onChange={(e) => handleFiles(e.target.files)}
+          onChange={(e) => {
+            handleFiles(e.target.files)
+            e.target.value = ''
+          }}
           className="sr-only"
         />
       </div>

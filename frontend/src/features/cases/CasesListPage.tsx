@@ -195,7 +195,7 @@ export function CasesListPage() {
                 <tr key={c.id} className="hover:bg-surface-2/60">
                   <td className="px-3 py-2.5 font-mono text-xs text-accent">
                     <Link
-                      to={`/cases/${encodeURIComponent(c.case_code)}`}
+                      to={`/cases/${c.id}`}
                       className="hover:underline"
                     >
                       {c.case_code}
@@ -203,7 +203,7 @@ export function CasesListPage() {
                   </td>
                   <td className="px-3 py-2.5 font-medium text-text">
                     <Link
-                      to={`/cases/${encodeURIComponent(c.case_code)}`}
+                      to={`/cases/${c.id}`}
                       className="hover:underline"
                     >
                       {c.title}
