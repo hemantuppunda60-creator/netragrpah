@@ -405,12 +405,18 @@ def get_widget_data(
         }
 
     if widget_key == "cases_by_status":
-        vis = db.scalars(visible_cases_query(db, current_user)).all()
-        if not vis:
+        if current_user.role == "administrator":
+            rows = db.execute(
+                text("SELECT status, COUNT(*) FROM cases WHERE NOT is_deleted GROUP BY status")
+            ).fetchall()
+            counts = {str(r[0]): int(r[1]) for r in rows}
+        else:
+            vis = db.scalars(visible_cases_query(db, current_user)).all()
+            counts = {}
+            for c in vis:
+                counts[c.status] = counts.get(c.status, 0) + 1
+        if not counts:
             return {"state": "empty", "data": {"items": []}, "generated_at": now_iso}
-        counts: dict[str, int] = {}
-        for c in vis:
-            counts[c.status] = counts.get(c.status, 0) + 1
         opt_rows = db.execute(
             text("SELECT value, label FROM option_lists WHERE list_key = 'case_status'")
         ).fetchall()

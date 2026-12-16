@@ -510,3 +510,76 @@ class TestM8DashboardsTrendsSummaryPdfAndChat:
         finally:
             pubsub.unsubscribe(LIVE_CHANNEL)
             pubsub.close()
+
+    def test_cases_by_status_admin_aggregate_vs_branch_officer_scope(
+        self, client, db_session, m8_actor
+    ):
+        # Branch 1 officer creates 2 cases; Branch 2 officer creates 1 case
+        st = db_session.query(OrgUnit).filter(OrgUnit.level == "state").first()
+        dt = db_session.query(OrgUnit).filter(OrgUnit.level == "district").first()
+        br2 = db_session.query(OrgUnit).filter(OrgUnit.code == "M8BR2").first()
+        if not br2:
+            br2 = OrgUnit(
+                level="branch",
+                name="M8 Branch 2",
+                code="M8BR2",
+                parent_id=dt.id,
+                state_id=st.id,
+                district_id=dt.id,
+            )
+            db_session.add(br2)
+            db_session.flush()
+
+        if not db_session.query(User).filter(User.officer_id == "m8io2").first():
+            db_session.add(
+                User(
+                    officer_id="m8io2",
+                    full_name="M8 Officer Two",
+                    email="m8io2@test.com",
+                    password_hash=hash_password("Pass@2026!"),
+                    role="investigating_officer",
+                    branch_id=br2.id,
+                    is_active=True,
+                    must_change_password=False,
+                )
+            )
+        db_session.commit()
+
+        io1_h = {"Authorization": f"Bearer {m8_actor['token']}"}
+        io2_h = {"Authorization": f"Bearer {_login(client, 'm8io2', 'Pass@2026!')}"}
+        adm_h = {"Authorization": f"Bearer {_login(client, 'm8admin', 'AdminPass@2026!')}"}
+
+        for i in (1, 2):
+            r = client.post(
+                "/api/cases",
+                headers=io1_h,
+                json={"title": f"Secret Branch1 Case {i}", "category": "fraud"},
+            )
+            assert r.status_code == 201
+
+        r2 = client.post(
+            "/api/cases",
+            headers=io2_h,
+            json={"title": "Secret Branch2 Case", "category": "theft"},
+        )
+        assert r2.status_code == 201
+
+        # Administrator sees org-wide counts (3 total), strictly key/label/count only
+        adm_res = client.get("/api/dashboard/widgets/cases_by_status", headers=adm_h)
+        assert adm_res.status_code == 200
+        adm_body = adm_res.json()
+        assert adm_body["state"] == "ok"
+        items = adm_body["data"]["items"]
+        assert sum(it["count"] for it in items) == 3
+        for it in items:
+            assert set(it.keys()) == {"key", "label", "count"}
+        raw_text = json.dumps(adm_body)
+        assert "Secret Branch" not in raw_text
+        assert "NGPS/" not in raw_text
+
+        # Officer in Branch 2 sees only their own branch's 1 case
+        io2_res = client.get("/api/dashboard/widgets/cases_by_status", headers=io2_h)
+        assert io2_res.status_code == 200
+        io2_body = io2_res.json()
+        assert io2_body["state"] == "ok"
+        assert sum(it["count"] for it in io2_body["data"]["items"]) == 1
