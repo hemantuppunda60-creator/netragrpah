@@ -20,6 +20,7 @@ desktop/node_modules/
 desktop/dist/
 *.log
 backups/
+*.mp4
 .DS_Store
 Thumbs.db
 devtools/fixtures/generated/
