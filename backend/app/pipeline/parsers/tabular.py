@@ -214,7 +214,7 @@ def _choose_target(
     if "kind" in loc_m and "lat" in loc_m and "lng" in loc_m:
         return "location_events", loc_m, loc_s
 
-    return "generic_table", {}, {}
+    raise TabularParseError(UNRECOGNISED_MSG)
 
 
 def _iter_chunks(
