@@ -16,6 +16,9 @@ _BASE_DB_URL = os.environ.get(
 )
 _TEST_DB_URL = _BASE_DB_URL.rsplit("/", 1)[0] + "/netragraph_test"
 os.environ["DATABASE_URL"] = _TEST_DB_URL
+_BASE_REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
+_TEST_REDIS_URL = _BASE_REDIS_URL.rsplit("/", 1)[0] + "/15"
+os.environ["REDIS_URL"] = _TEST_REDIS_URL
 os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-at-least-32-chars-long!!")
 os.environ.setdefault("NEO4J_PASSWORD", "test-neo4j-password")
 os.environ.setdefault("MINIO_ACCESS_KEY", "testkey")
@@ -32,7 +35,17 @@ def anyio_backend() -> str:
 @pytest.fixture(scope="session")
 def db_engine():
     """Create an isolated test database and run migrations."""
+    import redis
+
     import app.db.models  # noqa: F401 - register all models
+
+    # Clean only the isolated test Redis DB (db 15) at the start of each test run.
+    try:
+        r_test = redis.from_url(_TEST_REDIS_URL)
+        r_test.flushdb()
+        r_test.close()
+    except Exception:
+        pass
 
     # Recreate netragraph_test cleanly once per test session
     admin_engine = create_engine(_BASE_DB_URL, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
