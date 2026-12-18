@@ -136,6 +136,18 @@ WIDGET_CATALOGUE: list[dict[str, Any]] = [
         "allowed_sizes": ["md"],
         "required_permission": "chat.use",
     },
+    {
+        "key": "my_tasks",
+        "title": "My tasks",
+        "allowed_sizes": ["md", "lg"],
+        "required_permission": "task.update",
+    },
+    {
+        "key": "task_status_counts",
+        "title": "Task status counts",
+        "allowed_sizes": ["md", "lg"],
+        "required_permission": "task.stats_view",
+    },
 ]
 
 _WIDGET_BY_KEY = {w["key"]: w for w in WIDGET_CATALOGUE}

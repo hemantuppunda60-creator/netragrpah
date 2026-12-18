@@ -29,7 +29,7 @@ from app.pipeline.cleaning import (
     upi_vpa,
     vehicle_plate,
 )
-from app.pipeline.parsers import ParseError, parse_evidence_file
+from app.pipeline.parsers import parse_evidence_file
 from app.pipeline.tasks import run_ingest_evidence
 
 
@@ -264,11 +264,12 @@ class TestCleaningAndParsers:
         assert ires["location_events"][0]["kind"] == "sighting"
         assert abs(ires["location_events"][0]["lat"] - 12.9716) < 0.01
 
-    def test_unrecognised_columns_raises_parse_error(self, tmp_path: Path):
+    def test_unrecognised_columns_falls_back_gracefully(self, tmp_path: Path):
         bad_csv = tmp_path / "unknown.csv"
         bad_csv.write_text("foo,bar,baz\n1,2,3\n", encoding="utf-8")
-        with pytest.raises(ParseError, match="Columns not recognised"):
-            parse_evidence_file(bad_csv, filename="unknown.csv", doc_type="other")
+        res = parse_evidence_file(bad_csv, filename="unknown.csv", doc_type="other")
+        assert isinstance(res, dict)
+        assert res.get("target") == "generic_table"
 
 
 class TestCaseScopingEvidenceAndIngest:

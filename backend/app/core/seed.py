@@ -719,6 +719,7 @@ DEFAULT_DASHBOARD_LAYOUTS: dict[str, list[dict]] = {
     "station_operator": [
         {"key": "kpi_registry", "size": "sm", "props": {}},
         {"key": "kpi_cases", "size": "sm", "props": {}},
+        {"key": "my_tasks", "size": "md", "props": {}},
         {"key": "ingest_queue", "size": "md", "props": {}},
         {"key": "my_cases", "size": "md", "props": {}},
         {"key": "recent_activity", "size": "md", "props": {}},
@@ -726,6 +727,7 @@ DEFAULT_DASHBOARD_LAYOUTS: dict[str, list[dict]] = {
     "investigating_officer": [
         {"key": "kpi_cases", "size": "sm", "props": {}},
         {"key": "kpi_alerts", "size": "sm", "props": {}},
+        {"key": "my_tasks", "size": "md", "props": {}},
         {"key": "my_cases", "size": "md", "props": {}},
         {"key": "attention_people", "size": "md", "props": {}},
         {"key": "flagged_patterns", "size": "md", "props": {}},
@@ -736,6 +738,7 @@ DEFAULT_DASHBOARD_LAYOUTS: dict[str, list[dict]] = {
     "crime_analyst": [
         {"key": "kpi_cases", "size": "sm", "props": {}},
         {"key": "kpi_alerts", "size": "sm", "props": {}},
+        {"key": "my_tasks", "size": "md", "props": {}},
         {"key": "crimes_over_time", "size": "md", "props": {"range_months": 12}},
         {"key": "crime_types", "size": "md", "props": {}},
         {"key": "hotspot_mini", "size": "md", "props": {}},
@@ -747,6 +750,7 @@ DEFAULT_DASHBOARD_LAYOUTS: dict[str, list[dict]] = {
         {"key": "onboarding_checklist", "size": "lg", "props": {}},
         {"key": "kpi_registry", "size": "sm", "props": {}},
         {"key": "kpi_cases", "size": "sm", "props": {}},
+        {"key": "task_status_counts", "size": "md", "props": {}},
         {"key": "import_jobs", "size": "md", "props": {}},
         {"key": "system_health", "size": "md", "props": {}},
         {"key": "audit_recent", "size": "md", "props": {}},

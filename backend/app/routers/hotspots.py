@@ -14,7 +14,7 @@ from sqlalchemy import text
 from app.core.permissions import HOTSPOTS_VIEW, TRENDS_VIEW
 from app.core.scoping import visible_cases_query
 from app.core.settings_store import get_setting
-from app.db.models.cases import CallRecord, Case, LocationEvent
+from app.db.models.cases import Case
 from app.db.models.org import OrgUnit
 from app.deps import CurrentUser, DbDep, require_permission
 

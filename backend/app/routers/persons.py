@@ -98,7 +98,7 @@ def _load_person_identifiers(
             )
             for rec in neo_rows:
                 lbls = rec.get("lbls") or []
-                kind = next((label_to_kind[l] for l in lbls if l in label_to_kind), None)
+                kind = next((label_to_kind[lbl] for lbl in lbls if lbl in label_to_kind), None)
                 raw = (rec.get("name") or rec.get("nkey") or "").strip()
                 if not kind or not raw:
                     continue

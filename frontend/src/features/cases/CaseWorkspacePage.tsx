@@ -29,6 +29,7 @@ import { TimelineTab } from './TimelineTab'
 import { FinanceTab } from './FinanceTab'
 import { AccessTab } from './AccessTab'
 import { SummaryTab } from './SummaryTab'
+import { TasksTab } from './TasksTab'
 
 interface CaseDetail {
   id: string
@@ -440,7 +441,7 @@ export function CaseWorkspacePage() {
         </div>
 
         <div className="mt-3 flex flex-wrap gap-4 border-t border-border pt-2.5 text-sm">
-          {(['overview', 'evidence', 'graph', 'timeline', 'finance', 'insights', 'summary', 'access'] as const).map((t) => (
+          {(['overview', 'evidence', 'graph', 'timeline', 'finance', 'insights', 'tasks', 'summary', 'access'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -549,6 +550,7 @@ export function CaseWorkspacePage() {
         <InsightsTab caseId={c.id} onShowInGraph={() => setTab('graph')} />
       )}
       {activeTab === 'summary' && <SummaryTab caseId={c.id} caseUpdatedAt={c.updated_at} />}
+      {activeTab === 'tasks' && <TasksTab caseId={c.id} />}
       {activeTab === 'access' && (
         <AccessTab caseId={c.id} sharingLevel={c.sharing_level} canEdit={c.can_edit} />
       )}

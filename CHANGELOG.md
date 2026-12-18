@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added – Case Task Assignment (Extension Beyond Original Spec)
+- Reversible Alembic migration `0007_case_tasks` and `CaseTask` ORM model (`case_tasks` table) with `To Do`, `In Progress`, `Testing`, and `Completed` workflow.
+- Permission keys `task.create`, `task.update`, `task.approve`, and `task.stats_view` in `core/permissions.py`, seeded `role_permissions`, and the Administration **Permissions** matrix screen (no hard-coded role checks).
+- Backend router `routers/tasks.py` (`GET/POST /api/cases/{case_ref}/tasks`, `PATCH /api/cases/{case_ref}/tasks/{task_id}`, `GET /api/tasks/my`, `GET /api/tasks/stats`) enforcing `can_view_case` on assignees, sending `task_assigned` / `task_testing` notifications, and writing `task.create`, `task.assign`, and `task.status_change` audit entries.
+- Dashboard widgets `my_tasks` (with overdue indicator) and `task_status_counts` (aggregate counts only for administrators, zero case details).
+- Frontend `TasksTab` inside `CaseWorkspacePage.tsx` and dashboard widget cards in `DashboardWidgetCard.tsx`.
+- Backend and frontend tests (`backend/tests/test_case_tasks.py`, `frontend/src/tests/case_tasks.test.tsx`).
+
 ### Added – M-9 Hardening, deployment, documentation
 - Pre-deployment demo cleanup (`app/core/demo_cleanup.py`) and operator CLI (`app/cli.py`: `cleanup-demo`, `check-empty`, `reset-admin-password`, `requeue-stuck`, `rebuild-graph`).
 - Security hardening (`config.py`, `main.py`): Docker `*_FILE` secrets, production CORS & 64-char `SECRET_KEY` enforcement, SlowAPI rate limiting, security headers + conditional HSTS, `ENABLE_DOCS=false` support, `.gitignore` rules for `.env.*` and private keys/certs.

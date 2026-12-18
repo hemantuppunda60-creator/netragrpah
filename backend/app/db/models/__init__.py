@@ -11,6 +11,7 @@ from app.db.models.cases import (  # noqa: F401
     CaseMember,
     CaseNote,
     CasePerson,
+    CaseTask,
     Evidence,
     LocationEvent,
     Transaction,

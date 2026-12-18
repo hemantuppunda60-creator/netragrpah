@@ -33,6 +33,8 @@ const WIDGET_META: Record<string, { title: string; emptyTitle: string; emptyDesc
   system_health: { title: 'System health', emptyTitle: 'No health data', emptyDesc: '' },
   audit_recent: { title: 'Recent audit entries', emptyTitle: 'No audit entries', emptyDesc: 'Audit events will appear here.' },
   assistant_shortcut: { title: 'Assistant shortcuts', emptyTitle: 'Assistant', emptyDesc: '' },
+  my_tasks: { title: 'My tasks', emptyTitle: 'No tasks assigned', emptyDesc: 'Tasks assigned to you in cases will appear here.' },
+  task_status_counts: { title: 'Task status counts', emptyTitle: 'No tasks yet', emptyDesc: 'Aggregate task counts by status appear here.' },
 }
 
 export function DashboardWidgetCard({
@@ -372,6 +374,78 @@ export function DashboardWidgetCard({
                 title={`${p.period}: ${p.count}`}
               />
               <span className="text-[10px] text-text-3">{p.period.slice(5)}</span>
+            </div>
+          ))}
+        </div>
+      </Card>
+    )
+  }
+
+  if (widget.key === 'my_tasks') {
+    const items =
+      (data.data.items as Array<{
+        id: string
+        case_code: string
+        title: string
+        priority: string
+        status: string
+        due_date: string | null
+        is_overdue: boolean
+      }>) ?? []
+    const overdueCount = (data.data.overdue_count as number) ?? 0
+    return (
+      <Card className="h-full">
+        <CardHeader
+          title={meta.title}
+          actions={
+            overdueCount > 0 ? <Badge variant="danger">{overdueCount} overdue</Badge> : undefined
+          }
+        />
+        <ul className="divide-y divide-border text-xs">
+          {items.map((t) => (
+            <li key={t.id} className="flex items-center justify-between gap-2 py-2">
+              <div className="min-w-0">
+                <Link
+                  to={`/cases/${encodeURIComponent(t.case_code)}?tab=tasks`}
+                  className="block truncate font-medium text-accent hover:underline"
+                >
+                  {t.title}
+                </Link>
+                <span className="text-text-3">
+                  {t.case_code}
+                  {t.due_date ? ` · Due ${t.due_date}` : ''}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {t.is_overdue && <Badge variant="danger">Overdue</Badge>}
+                <Badge variant={t.status === 'Completed' ? 'success' : t.status === 'Testing' ? 'warning' : 'accent'}>
+                  {t.status}
+                </Badge>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    )
+  }
+
+  if (widget.key === 'task_status_counts') {
+    const counts = (data.data.counts as Record<string, number>) ?? {}
+    const overdue = (data.data.overdue as number) ?? 0
+    return (
+      <Card className="h-full">
+        <CardHeader
+          title={meta.title}
+          actions={overdue > 0 ? <Badge variant="danger">{overdue} overdue</Badge> : undefined}
+        />
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          {(['To Do', 'In Progress', 'Testing', 'Completed'] as const).map((st) => (
+            <div
+              key={st}
+              className="flex items-center justify-between rounded border border-border bg-surface-2 px-3 py-2"
+            >
+              <span className="text-text-2">{st}</span>
+              <span className="font-mono font-semibold text-text">{counts[st] ?? 0}</span>
             </div>
           ))}
         </div>

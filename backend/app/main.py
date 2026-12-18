@@ -196,6 +196,7 @@ def _register_routers(app: FastAPI) -> None:
         "persons",
         "duplicates",
         "cases",
+        "tasks",
         "evidence",
         "graph",
         "analytics",

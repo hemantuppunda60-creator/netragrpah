@@ -181,7 +181,9 @@ async def upload_evidence(
             try:
                 zf = zipfile.ZipFile(io.BytesIO(data))
             except zipfile.BadZipFile as exc:
-                raise AppError(422, "INVALID_ZIP", f"'{raw_name}' is not a valid ZIP archive.") from exc
+                raise AppError(
+                    422, "INVALID_ZIP", f"'{raw_name}' is not a valid ZIP archive."
+                ) from exc
             total_uncompressed = 0
             max_uncompressed = max_bytes * 5
             with zf:
@@ -189,7 +191,11 @@ async def upload_evidence(
                     if info.is_dir():
                         continue
                     inner_name = Path(info.filename).name
-                    if not inner_name or info.filename.startswith("__MACOSX/") or inner_name.startswith("._"):
+                    if (
+                        not inner_name
+                        or info.filename.startswith("__MACOSX/")
+                        or inner_name.startswith("._")
+                    ):
                         continue
                     inner_ext = Path(inner_name).suffix.lower().lstrip(".")
                     if allowed_exts and inner_ext not in allowed_exts:
@@ -215,7 +221,9 @@ async def upload_evidence(
                 "UNSUPPORTED_TYPE",
                 f"File type '.{ext}' is not allowed.",
             )
-        expanded_entries.append((raw_name, data, f.content_type or "application/octet-stream", label_val))
+        expanded_entries.append(
+            (raw_name, data, f.content_type or "application/octet-stream", label_val)
+        )
 
     for raw_name, data, mime, label_val in expanded_entries:
         sha = hashlib.sha256(data).hexdigest()

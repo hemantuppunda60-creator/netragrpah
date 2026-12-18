@@ -68,6 +68,7 @@ Scroll to the top of the case page to switch between tabs:
 - **Timeline:** Chronological view of uploaded documents, phone calls, and money transfers.
 - **Finance:** Money flow trail across bank/UPI accounts and flagged patterns (structuring, pass-through, circular transfers).
 - **Insights:** Ranked key entities by attention score, detected communities, predicted links (**Accept** / **Dismiss**), and flagged patterns.
+- **Tasks:** Assign tasks (`To Do → In Progress → Testing → Completed`) to team members who already have access to the case. Assignees update progress under **My tasks** on their Dashboard or in the case **Tasks** tab; the Investigating Officer approves completion (`Testing → Completed`).
 - **Summary:** Click **Generate summary** for a plain-English case brief and **Export PDF** to download a report.
 
 ### Step 6: Mark Suspects (Turn Nodes Red on the Graph)

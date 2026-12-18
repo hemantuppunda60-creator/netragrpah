@@ -33,6 +33,11 @@ def get_dashboard_layout(current_user: CurrentUser, db: DbDep) -> dict[str, Any]
     visible_widgets = [
         w for w in widgets if not _WIDGET_PERM.get(w["key"]) or _WIDGET_PERM[w["key"]] in granted
     ]
+    present_keys = {w["key"] for w in visible_widgets}
+    if "task.update" in granted and "my_tasks" not in present_keys:
+        visible_widgets.append({"key": "my_tasks", "size": "md", "props": {}})
+    if "task.stats_view" in granted and "task_status_counts" not in present_keys:
+        visible_widgets.append({"key": "task_status_counts", "size": "md", "props": {}})
 
     result: dict[str, Any] = {"widgets": visible_widgets}
     if current_user.role == "administrator":
@@ -462,5 +467,82 @@ def get_widget_data(
             for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
         ]
         return {"state": "ok", "data": {"items": items}, "generated_at": now_iso}
+
+    if widget_key == "my_tasks":
+        from app.db.models.cases import CaseTask
+
+        today = datetime.now(tz=UTC).date()
+        rows = (
+            db.query(CaseTask, Case)
+            .join(Case, Case.id == CaseTask.case_id)
+            .filter(CaseTask.assigned_to == current_user.id, Case.is_deleted.is_(False))
+            .order_by(CaseTask.due_date.asc().nullslast(), CaseTask.created_at.desc())
+            .limit(12)
+            .all()
+        )
+        if not rows:
+            return {
+                "state": "empty",
+                "data": {"items": [], "overdue_count": 0},
+                "generated_at": now_iso,
+            }
+        items = [
+            {
+                "id": str(t.id),
+                "case_id": str(c.id),
+                "case_code": c.case_code,
+                "case_title": c.title,
+                "title": t.title,
+                "priority": t.priority,
+                "status": t.status,
+                "due_date": t.due_date.isoformat() if t.due_date else None,
+                "is_overdue": bool(t.due_date and t.due_date < today and t.status != "Completed"),
+            }
+            for t, c in rows
+        ]
+        return {
+            "state": "ok",
+            "data": {
+                "items": items,
+                "overdue_count": sum(1 for i in items if i["is_overdue"]),
+            },
+            "generated_at": now_iso,
+        }
+
+    if widget_key == "task_status_counts":
+        from sqlalchemy import func
+
+        from app.db.models.cases import CaseTask
+
+        counts = {"To Do": 0, "In Progress": 0, "Testing": 0, "Completed": 0}
+        rows = (
+            db.query(CaseTask.status, func.count(CaseTask.id))
+            .join(Case, Case.id == CaseTask.case_id)
+            .filter(Case.is_deleted.is_(False))
+            .group_by(CaseTask.status)
+            .all()
+        )
+        for st, cnt in rows:
+            if st in counts:
+                counts[st] = int(cnt)
+        today = datetime.now(tz=UTC).date()
+        overdue = (
+            db.query(func.count(CaseTask.id))
+            .join(Case, Case.id == CaseTask.case_id)
+            .filter(
+                Case.is_deleted.is_(False),
+                CaseTask.due_date.isnot(None),
+                CaseTask.due_date < today,
+                CaseTask.status != "Completed",
+            )
+            .scalar()
+            or 0
+        )
+        total = sum(counts.values())
+        return {
+            "state": "ok" if total > 0 else "empty",
+            "data": {"counts": counts, "total": total, "overdue": int(overdue)},
+            "generated_at": now_iso,
+        }
 
     return {"state": "empty", "data": {}, "generated_at": now_iso}

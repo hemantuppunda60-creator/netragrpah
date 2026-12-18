@@ -105,3 +105,11 @@ Format: `[M-n] date – decision – reason`.
 | --- | --- | --- |
 | 2026-12-08 | Implement `app/cli.py` using stdlib `argparse` instead of adding `typer` to `pyproject.toml` | Delivers every §18.5 operator command (`reset-admin-password`, `requeue-stuck`, `rebuild-graph`, `cleanup-demo`, `check-empty`) with zero extra container dependencies |
 | 2026-12-08 | Support `*_FILE` Docker secrets, strict production CORS/secret validation, SlowAPI rate limiting, and conditional HSTS in `config.py` / `main.py` | Enforces §8 and §18.2 hardening without breaking development compose defaults |
+
+---
+
+## Extension Beyond Original Spec: Case Task Assignment
+
+| Date | Decision | Reason / Scope |
+| --- | --- | --- |
+| 2026-12-18 | Add `case_tasks` table (`0007_case_tasks`), `task.create` / `task.update` / `task.approve` / `task.stats_view` permissions, and `To Do → In Progress → Testing → Completed` workflow | Enables Investigating Officers to assign case tasks to Analysts/Operators without silent privilege escalation (requires existing `can_view_case` / time-limited grant); Administrator sees aggregate status counts only |

@@ -24,6 +24,11 @@ CASE_ASSIGN = "case.assign"
 CASE_SHARE = "case.share"
 CASE_CLOSE = "case.close"
 
+TASK_CREATE = "task.create"
+TASK_UPDATE = "task.update"
+TASK_APPROVE = "task.approve"
+TASK_STATS_VIEW = "task.stats_view"
+
 EVIDENCE_UPLOAD = "evidence.upload"
 EVIDENCE_READ = "evidence.read"
 EVIDENCE_DELETE = "evidence.delete"
@@ -78,6 +83,10 @@ ALL_PERMISSIONS: list[str] = [
     CASE_ASSIGN,
     CASE_SHARE,
     CASE_CLOSE,
+    TASK_CREATE,
+    TASK_UPDATE,
+    TASK_APPROVE,
+    TASK_STATS_VIEW,
     EVIDENCE_UPLOAD,
     EVIDENCE_READ,
     EVIDENCE_DELETE,
@@ -117,6 +126,7 @@ _ROLE_DEFAULTS: dict[str, set[str]] = {
         REGISTRY_WRITE,
         REGISTRY_IMPORT,
         REGISTRY_VIEW_SENSITIVE,
+        TASK_UPDATE,
         SEARCH_GLOBAL,
     },
     "investigating_officer": {
@@ -130,6 +140,9 @@ _ROLE_DEFAULTS: dict[str, set[str]] = {
         CASE_ASSIGN,
         CASE_SHARE,
         CASE_CLOSE,
+        TASK_CREATE,
+        TASK_UPDATE,
+        TASK_APPROVE,
         EVIDENCE_UPLOAD,
         EVIDENCE_READ,
         EVIDENCE_DELETE,
@@ -156,6 +169,7 @@ _ROLE_DEFAULTS: dict[str, set[str]] = {
         DUPLICATES_REVIEW,
         CASE_READ,
         CASE_SHARE,
+        TASK_UPDATE,
         EVIDENCE_READ,
         GRAPH_VIEW,
         ANALYSIS_RUN,
@@ -188,6 +202,7 @@ _ROLE_DEFAULTS: dict[str, set[str]] = {
         ADMIN_IMPORT,
         ADMIN_DASHBOARDS,
         ADMIN_HEALTH,
+        TASK_STATS_VIEW,
         SEARCH_GLOBAL,
     },
 }
