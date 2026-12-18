@@ -27,9 +27,10 @@ class TestPermissionMatrix:
             assert has_permission(role, REGISTRY_READ), f"{role} should have registry.read"
 
     def test_administrator_cannot_read_cases(self):
-        """Administrators should NOT have case.read by default (separation of duties)."""
+        """Administrators should NOT have case.read, graph.view, or registry.read by default."""
         assert not has_permission("administrator", CASE_READ)
         assert not has_permission("administrator", GRAPH_VIEW)
+        assert not has_permission("administrator", REGISTRY_READ)
 
     def test_admin_permissions_key_always_in_admin(self):
         """admin.permissions must always be in administrator's set."""
